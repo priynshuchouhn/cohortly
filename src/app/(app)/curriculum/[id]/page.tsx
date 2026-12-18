@@ -16,6 +16,8 @@ import { getSettings } from "@/lib/settings";
 import { courseFor } from "@/lib/courses";
 import { logActivity } from "@/lib/activity";
 import { materialUsage } from "@/lib/behaviour";
+import { DoneToggle } from "@/components/done-toggle";
+import { doneIn, itemsOf, moduleDone } from "@/lib/path";
 import { TrackedDetails, TrackedLink, VideoPlayer } from "@/components/track";
 import { objectId } from "@/lib/validation";
 
@@ -44,12 +46,20 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
   await logActivity(me, { type: "MODULE_VIEW", label: mod.name, link: `/curriculum/${id}`, refId: id, quietMinutes: 60 });
   // Staff see how many of their students opened the module and each thing in it.
   let usage: Awaited<ReturnType<typeof materialUsage>> | null = null;
+  let doneBy: ((key: string) => number) | null = null;
   if (!student) {
     const allowed = await staffCohortIds(me);
     const cohortIds = await Cohort.find({ institutionId: me.institutionId, courseId: mod.courseId, ...(allowed ? { _id: { $in: allowed } } : {}) }).distinct("_id");
-    usage = await materialUsage(me.institutionId, id, await User.find({ institutionId: me.institutionId, cohortId: { $in: cohortIds }, role: "STUDENT", status: "ACTIVE" }).distinct("_id"));
+    const studentIds = await User.find({ institutionId: me.institutionId, cohortId: { $in: cohortIds }, role: "STUDENT", status: "ACTIVE" }).distinct("_id");
+    usage = await materialUsage(me.institutionId, id, studentIds);
+    doneBy = await moduleDone(id, studentIds);
   }
-  const openedBy = (key: string) => (usage && usage.students ? <span className="metric-note usage">Opened by {usage.opened(key)} of {usage.students}</span> : null);
+  // A student ticks off what they have finished; the ticks are theirs alone and never affect marks.
+  const ticked = student ? await doneIn(me.id, id) : new Set<string>();
+  const tick = (key: string, title: string) => (student ? <DoneToggle moduleId={id} item={key} done={ticked.has(key)} title={title} /> : null);
+  const learnItems = itemsOf(mod);
+  const learnDone = learnItems.filter(i => ticked.has(i.key)).length;
+  const openedBy = (key: string) => (usage && usage.students ? <span className="metric-note usage">Opened by {usage.opened(key)} of {usage.students}{doneBy ? ` · done by ${doneBy(key)}` : ""}</span> : null);
   const quizzes: { _id: unknown; title: string; status: string; timeLimitMinutes?: number; questions: unknown[] }[] = await Quiz.find({ institutionId: me.institutionId, moduleId: mod._id, ...(student ? { cohortId: me.cohortId ?? null, status: "PUBLISHED" } : {}) }).select("title status timeLimitMinutes questions._id").sort({ createdAt: 1 }).lean();
 
   const state = student ? (await eligibility(me.id, me.institutionId)).find((m: { _id: unknown }) => String(m._id) === id) : null;
@@ -100,6 +110,12 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
         subtitle={`Module ${mod.order}${mod.status === "DRAFT" ? " · draft, hidden from students" : ""}${mod.description ? ` · ${mod.description}` : ""}${usage && usage.students ? ` · opened by ${usage.viewed} of ${usage.students} students` : ""}`}
       />
       {locked && <p className="notice"><LockKeyhole aria-hidden="true" />This module is locked. Finish the module before it to open its assignments. You can still read the notes and watch the videos.</p>}
+      {student && learnItems.length > 0 && (
+        <div className="learn-bar" role="status">
+          <div className="progress-meta"><span>{learnDone === learnItems.length ? "You have finished everything in this module" : "Your progress in this module"}</span><strong>{learnDone} of {learnItems.length} done</strong></div>
+          <div className="track"><span style={{ width: `${(learnDone / learnItems.length) * 100}%` }} /></div>
+        </div>
+      )}
       <div className="detail-grid">
         <div className="grid" style={{ gap: 16 }}>
           <section className="panel">
@@ -122,7 +138,7 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
                     <div className="video-frame">
                       <VideoPlayer moduleId={id} item={`video:${v._id}`} youtubeId={v.youtubeId} title={v.title} />
                     </div>
-                    <figcaption><span>{v.title}</span>{openedBy(`video:${v._id}`)}{!student && remove("VIDEO", v._id, v.title)}</figcaption>
+                    <figcaption><span>{v.title}</span>{openedBy(`video:${v._id}`)}{tick(`video:${v._id}`, v.title)}{!student && remove("VIDEO", v._id, v.title)}</figcaption>
                   </figure>
                 ))}
               </div>
@@ -151,6 +167,7 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
                     {n.kind === "FILE" ? <FileText aria-hidden="true" /> : <Link2 aria-hidden="true" />}
                     <div><TrackedLink className="row-link" moduleId={id} item={`note:${n.url.slice(-24)}`} label={n.title} href={n.url}>{n.title}</TrackedLink>{openedBy(`note:${n.url.slice(-24)}`)}<span className="metric-note">{isPdf(n) ? "PDF" : n.kind === "FILE" ? "File" : "Link"}</span></div>
                   </div>
+                  {tick(`note:${n.url.slice(-24)}`, n.title)}
                   {!student && remove("NOTE", n._id, n.title)}
                 </div>
                 {viewer(n)}
@@ -261,6 +278,7 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
                     <span className={`pill ${tone(q.difficulty)}`} style={{ marginTop: 6 }}>{(q.difficulty ?? "EASY").toLowerCase()}</span>
                   </div>
                   {openedBy(`practice:${q._id}`)}
+                  {tick(`practice:${q._id}`, q.title)}
                   {!student && remove("PRACTICE", q._id, q.title)}
                 </div>
               ))}

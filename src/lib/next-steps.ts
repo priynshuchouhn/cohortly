@@ -94,8 +94,8 @@ export async function nextSteps(user: SessionUser): Promise<Step[]> {
   if (!(await Practice.exists(institution))) steps.push({ key: "setup-daily", icon: "setup", title: "Add daily practice problems", detail: "Students get one a day from the pool you build. Five or more keeps it fresh.", href: "/curriculum", action: "Add problems" });
   if (user.role === "ADMIN") {
     const [cohorts, modules, students] = await Promise.all([Cohort.countDocuments(institution), Module.countDocuments(institution), User.countDocuments({ ...institution, role: "STUDENT" })]);
-    if (!cohorts) steps.push({ key: "setup-cohort", icon: "setup", title: "Create your first cohort", detail: "A cohort is a group of students who learn together.", href: "/people", action: "Create cohort" });
-    else if (!students) steps.push({ key: "setup-people", icon: "setup", title: "Add your students", detail: "Add them one by one or import a CSV file.", href: "/people", action: "Add people" });
+    if (!cohorts) steps.push({ key: "setup-cohort", icon: "setup", title: "Create your first cohort", detail: "A cohort is a group of students who learn together.", href: "/cohorts", action: "Create cohort" });
+    else if (!students) steps.push({ key: "setup-people", icon: "setup", title: "Add your students", detail: "Add them one by one or import a CSV file.", href: "/students", action: "Add people" });
     if (!modules) steps.push({ key: "setup-modules", icon: "setup", title: "Build the curriculum", detail: "Modules are the topics students work through in order.", href: "/curriculum", action: "Add modules" });
   } else if (cohortIds && cohortIds.length === 0) {
     steps.push({ key: "setup-none", icon: "setup", title: "You are not assigned to a cohort yet", detail: "Ask an administrator to add you to one so you can schedule sessions and set work.", href: "/settings", action: "Settings" });

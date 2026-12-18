@@ -9,6 +9,7 @@ import { connectDb } from "@/lib/db";
 import { Module, Practice } from "@/lib/models";
 import { courseFor, listCourses, type CourseRow } from "@/lib/courses";
 import { BulkUpload } from "@/components/bulk-upload";
+import { learningPath } from "@/lib/path";
 import { ActionButton } from "@/components/action-button";
 import { eligibility } from "@/lib/services";
 
@@ -63,6 +64,8 @@ export default async function Curriculum({ searchParams }: { searchParams: Promi
     ? await eligibility(me.id, me.institutionId)
     : await Module.find({ institutionId: me.institutionId, courseId }).sort({ order: 1 }).lean();
   const pool: { _id: unknown; title: string; url?: string; difficulty: string }[] = admin ? await Practice.find({ institutionId: me.institutionId, courseId }).sort({ createdAt: 1, _id: 1 }).lean() : [];
+  const path = student ? await learningPath(me) : null;
+  const learnt = (moduleId: unknown) => path?.modules.find(p => p.id === String(moduleId));
   const nextOrder = modules.reduce((max, m) => Math.max(max, m.order), 0) + 1;
   return (
     <>
@@ -97,6 +100,13 @@ export default async function Curriculum({ searchParams }: { searchParams: Promi
         </div>
       )}
       {!student && <p className="metric-note" style={{ margin: "-4px 0 16px" }}>{course.description ? `${course.description} ` : ""}A course has its own modules, daily problems, rubric and level names. Each cohort studies one course; set that when you create or edit the cohort.</p>}
+      {path && path.total > 0 && (
+        <div className="learn-bar" role="status">
+          <div className="progress-meta"><span>Your course progress</span><strong>{path.percent}% · {path.done} of {path.total} done</strong></div>
+          <div className="track"><span style={{ width: `${path.percent}%` }} /></div>
+          {path.current?.next && <p>Next up: <Link className="row-link" href={`/curriculum/${path.current.id}`}>{path.current.next.title}</Link> in {path.current.name}</p>}
+        </div>
+      )}
       {modules.length === 0 && <div className="panel empty">No modules have been published yet.</div>}
       <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))" }}>
         {modules.map(m => {
@@ -120,6 +130,10 @@ export default async function Curriculum({ searchParams }: { searchParams: Promi
                 <div className="progress-row">
                   <div className="progress-meta"><span>Approved solutions</span><strong>{verified}/{target}</strong></div>
                   <div className="track"><span style={{ width: `${Math.min(100, (verified / target) * 100)}%` }} /></div>
+                  {(learnt(m._id)?.total ?? 0) > 0 && <>
+                    <div className="progress-meta"><span>Notes, videos and practice</span><strong>{learnt(m._id)!.done}/{learnt(m._id)!.total}</strong></div>
+                    <div className="track learn"><span style={{ width: `${(learnt(m._id)!.done / learnt(m._id)!.total) * 100}%` }} /></div>
+                  </>}
                 </div>
               ) : (
                 <p className="metric-note">{target} approved {target === 1 ? "solution" : "solutions"} needed to complete</p>

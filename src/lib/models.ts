@@ -26,6 +26,10 @@ CourseSchema.index({ institutionId: 1, name: 1 }, { unique: true });
 const CohortSchema = new Schema({ name: { type: String, required: true }, code: { type: String, required: true }, institutionId: oid("Institution"), courseId: { type: Schema.Types.ObjectId, ref: "Course", index: true }, startDate: Date, endDate: Date, status: { type: String, enum: ["ACTIVE", "UPCOMING", "COMPLETED"], default: "ACTIVE" }, instructorIds: [{ type: Schema.Types.ObjectId, ref: "User" }],
   // What a student types to ask to join. Random, unlike the short code, and can be replaced or switched off.
   joinCode: { type: String, unique: true, sparse: true }, joinOpen: { type: Boolean, default: true } }, opts);
+// One note, video or practice question a student ticked off as done. `item` is the same key the activity log uses.
+const LearnDoneSchema = new Schema({ institutionId: oid("Institution"), userId: oid("User"), moduleId: oid("Module"), item: { type: String, required: true } }, opts);
+LearnDoneSchema.index({ userId: 1, moduleId: 1, item: 1 }, { unique: true });
+export const LearnDone = models.LearnDone || model("LearnDone", LearnDoneSchema);
 // A signed-in student who entered a join code and is waiting for staff to let them into the cohort.
 const CohortRequestSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), userId: { type: Schema.Types.ObjectId, ref: "User", required: true, unique: true } }, opts);
 CohortRequestSchema.index({ cohortId: 1, createdAt: 1 });

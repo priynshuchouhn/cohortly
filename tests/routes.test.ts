@@ -1273,3 +1273,116 @@ describe("cohorts and joining", () => {
     expect((await call(join, { as: late, body: { code: rotated.data.joinCode } })).status).toBe(201);
   });
 });
+
+describe("learning progress", () => {
+  it("lets a student tick off material in their own course and see where to continue", async () => {
+    const { Module, LearnDone } = await import("@/lib/models");
+    const learn = await import("@/app/api/learn/route");
+    const mod = await Module.findById(w.mod._id);
+    mod.videos.push({ title: "Track video", youtubeId: "dQw4w9WgXcQ" });
+    mod.notes.push({ title: "Track note", url: "https://example.com/notes/track-note-for-learning-progress" });
+    mod.practice.push({ title: "Track practice", url: "https://example.com/p", difficulty: "EASY" });
+    await mod.save();
+    const video = `video:${mod.videos.at(-1)._id}`, note = "note:" + "https://example.com/notes/track-note-for-learning-progress".slice(-24);
+    const before = (await call(learn.GET, { as: w.tokens.lee })).data;
+    const mine = (data: { modules: { id: string; done: number; total: number; next?: { key: string } }[] }) => data.modules.find(m => m.id === id(w.mod))!;
+    expect(mine(before).total).toBeGreaterThanOrEqual(3);
+    expect(mine(before).done).toBe(0);
+    const tick = (as: string, item: string, done = true, moduleId = id(w.mod)) => call(learn.POST, { as, body: { moduleId, item, done } });
+    expect((await tick(w.tokens.teacher, video)).status).toBe(403);
+    expect((await tick(w.tokens.lee, "video:000000000000000000000000")).status).toBe(404);
+    expect([403, 404]).toContain((await tick(w.tokens.outsider, video)).status);
+    expect((await tick(w.tokens.lee, video)).status).toBe(200);
+    expect((await tick(w.tokens.lee, video)).status).toBe(200);
+    expect((await tick(w.tokens.lee, note)).status).toBe(200);
+    expect(await LearnDone.countDocuments({ userId: w.ids.lee })).toBe(2);
+    const after = (await call(learn.GET, { as: w.tokens.lee })).data;
+    expect(mine(after).done).toBe(2);
+    expect(after.done).toBe(before.done + 2);
+    expect(after.percent).toBeGreaterThan(before.percent);
+    expect(after.current.next.key).not.toBe(video);
+    // Someone else's ticks are their own, and a tick can be cleared.
+    expect((await call(learn.GET, { as: w.tokens.bea })).data.modules?.find((m: { id: string }) => m.id === id(w.mod))?.done ?? 0).toBe(0);
+    expect((await tick(w.tokens.lee, video, false)).data).toEqual({ item: video, done: false });
+    expect(mine((await call(learn.GET, { as: w.tokens.lee })).data).done).toBe(1);
+  });
+
+  it("shows instructors how far each student of a cohort has got", async () => {
+    const { cohortLearning, moduleDone, learningPath } = await import("@/lib/path");
+    const { Module } = await import("@/lib/models");
+    const cohort = await cohortLearning(w.institutionId, id(w.alpha));
+    expect(cohort.total).toBeGreaterThanOrEqual(3);
+    expect(cohort.of(w.ids.lee)).toMatchObject({ done: 1, total: cohort.total });
+    expect(cohort.of(w.ids.bea).done).toBe(0);
+    expect(cohort.average).toBeGreaterThanOrEqual(0);
+    const mod = await Module.findById(w.mod._id).lean();
+    const note = "note:" + mod.notes.at(-1).url.slice(-24);
+    const count = await moduleDone(id(w.mod), [w.ids.lee, w.ids.bea]);
+    expect(count(note)).toBe(1);
+    expect(count(`video:${mod.videos.at(-1)._id}`)).toBe(0);
+    // The staff view of one student matches what the student sees.
+    expect((await learningPath({ id: w.ids.lee, institutionId: w.institutionId })).done).toBe(1);
+  });
+});
+
+describe("deleting cohorts and people", () => {
+  it("lets only an admin delete, and never an admin account or themselves", async () => {
+    const people = (await import("@/app/api/people/[id]/route")).DELETE;
+    const cohorts = (await import("@/app/api/cohorts/[id]/route")).DELETE;
+    expect((await call(people, { as: w.tokens.teacher, id: w.ids.bea, method: "DELETE" })).status).toBe(403);
+    expect((await call(cohorts, { as: w.tokens.teacher, id: id(w.beta), method: "DELETE" })).status).toBe(403);
+    expect((await call(people, { as: w.tokens.admin, id: w.ids.admin, method: "DELETE" })).status).toBe(400);
+    expect((await call(people, { as: w.tokens.admin, id: w.ids.outsider, method: "DELETE" })).status).toBe(404);
+  });
+
+  it("removes a student together with everything they did", async () => {
+    const { User, Submission, Attendance, Activity, LearnDone, Notification } = await import("@/lib/models");
+    const people = (await import("@/app/api/people/[id]/route")).DELETE;
+    const lee = w.ids.lee;
+    expect(await Submission.countDocuments({ studentId: lee }) + await LearnDone.countDocuments({ userId: lee })).toBeGreaterThan(0);
+    const others = await Submission.countDocuments({ studentId: { $ne: lee } });
+    const res = await call(people, { as: w.tokens.admin, id: lee, method: "DELETE" });
+    expect(res.data).toEqual({ deleted: true, role: "STUDENT" });
+    expect(await User.findById(lee)).toBeNull();
+    for (const [model, field] of [[Submission, "studentId"], [Attendance, "studentId"], [Activity, "userId"], [LearnDone, "userId"], [Notification, "userId"]] as const) {
+      expect(await model.countDocuments({ [field]: lee })).toBe(0);
+    }
+    expect(await Submission.countDocuments({ studentId: { $ne: lee } })).toBe(others);
+    // Their session stops working at once.
+    expect((await call((await import("@/app/api/modules/route")).GET, { as: w.tokens.lee })).status).toBe(401);
+  });
+
+  it("hands an instructor's work over instead of deleting it", async () => {
+    const { User, Cohort, Session } = await import("@/lib/models");
+    const people = (await import("@/app/api/people/[id]/route")).DELETE;
+    const teacher = w.ids.betaTeacher;
+    const cohort = await Cohort.create({ name: "Handover", code: "HAND", institutionId: w.institutionId, courseId: w.alpha.courseId, instructorIds: [teacher] });
+    await Session.create({ institutionId: w.institutionId, cohortId: cohort._id, instructorId: teacher, title: "Handover session", startsAt: hours(48), endsAt: hours(49) });
+    const sessions = await Session.countDocuments({ institutionId: w.institutionId });
+    expect((await call(people, { as: w.tokens.admin, id: teacher, method: "DELETE" })).data).toEqual({ deleted: true, role: "INSTRUCTOR" });
+    expect(await User.findById(teacher)).toBeNull();
+    expect(await Session.countDocuments({ institutionId: w.institutionId })).toBe(sessions);
+    expect(await Session.countDocuments({ instructorId: teacher })).toBe(0);
+    expect(String((await Session.findOne({ title: "Handover session" }).lean()).instructorId)).toBe(w.ids.admin);
+    expect(await Cohort.countDocuments({ instructorIds: teacher })).toBe(0);
+  });
+
+  it("removes a cohort and its work but keeps the people", async () => {
+    const { User, Cohort, Session, Assignment, Submission } = await import("@/lib/models");
+    const cohorts = (await import("@/app/api/cohorts/[id]/route")).DELETE;
+    const alpha = id(w.alpha);
+    const students = await User.find({ cohortId: alpha, role: "STUDENT" }).distinct("_id");
+    expect(students.length).toBeGreaterThan(0);
+    const elsewhere = await Session.countDocuments({ cohortId: { $ne: alpha } });
+    const res = await call(cohorts, { as: w.tokens.admin, id: alpha, method: "DELETE" });
+    expect(res.data).toMatchObject({ deleted: true, students: students.length });
+    expect(await Cohort.findById(alpha)).toBeNull();
+    for (const model of [Session, Assignment, Submission]) expect(await model.countDocuments({ cohortId: alpha })).toBe(0);
+    expect(await Session.countDocuments({ cohortId: { $ne: alpha } })).toBe(elsewhere);
+    expect(await User.countDocuments({ _id: { $in: students } })).toBe(students.length);
+    expect(await User.countDocuments({ cohortId: alpha })).toBe(0);
+    // A student left without a cohort is back at the join screen.
+    expect((await call((await import("@/app/api/modules/route")).GET, { as: await (await import("@/lib/auth")).createToken(String(students[0])) })).status).toBe(403);
+    expect((await call(cohorts, { as: w.tokens.admin, id: alpha, method: "DELETE" })).status).toBe(404);
+  });
+});

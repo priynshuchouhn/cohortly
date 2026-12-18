@@ -817,3 +817,30 @@ button.line-no:hover, button.line-no:focus-visible { color: #fff; background: va
 .join-wait { display: grid; gap: 12px; background: var(--primary-soft); border-radius: var(--radius-sm); padding: 16px; color: var(--ink); }
 .join-wait p { margin: 4px 0 0; font-size: 14px; line-height: 1.55; color: var(--text); }
 .join-gate-out { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 14px; }
+
+/* Learning progress */
+.done-toggle { display: inline-flex; align-items: center; gap: 5px; flex: none; min-height: 32px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); font: 600 12px inherit; font-family: inherit; cursor: pointer; white-space: nowrap; transition: background .15s, border-color .15s, color .15s; }
+.done-toggle svg { opacity: .35; }
+.done-toggle:hover { border-color: var(--primary); }
+.done-toggle.on { background: var(--ok-bg); border-color: transparent; color: var(--ok); }
+.done-toggle.on svg { opacity: 1; }
+.done-toggle:disabled { opacity: .7; cursor: default; }
+.learn-bar { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 16px; display: grid; gap: 8px; }
+.learn-bar p { margin: 0; font-size: 13px; color: var(--muted); }
+.track.learn span { background: #6366f1; }
+.continue-card { display: flex; align-items: center; justify-content: space-between; gap: 20px; margin-bottom: 16px; }
+.continue-card > div { flex: 1; min-width: 0; display: grid; gap: 8px; }
+.continue-card h2 { margin: 0; font-size: 14px; color: var(--muted); font-weight: 600; }
+.continue-card p { margin: 0; display: grid; gap: 2px; }
+.continue-card p strong { font-size: 17px; color: var(--ink); overflow-wrap: anywhere; }
+.continue-card p span { font-size: 13px; color: var(--muted); }
+@media (max-width: 640px) { .continue-card { flex-direction: column; align-items: stretch; } .done-toggle { min-height: 38px; } }
+.material-rows { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+
+/* Cohort, instructor and student detail pages */
+.detail-pair { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+.big-code { margin: 0 0 8px; }
+.big-code code { font: 700 26px var(--mono); letter-spacing: 0.08em; color: var(--ink); user-select: all; }
+.plain-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.plain-list li { display: grid; gap: 2px; }
+a.pill { text-decoration: none; }

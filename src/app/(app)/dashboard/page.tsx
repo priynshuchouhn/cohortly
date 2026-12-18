@@ -11,6 +11,7 @@ import { Announcements } from "@/components/announcements";
 import { announcementsFor } from "@/lib/announce";
 import { staffCohortIds } from "@/lib/services";
 import { Cohort } from "@/lib/models";
+import { learningPath } from "@/lib/path";
 import { DailyCard } from "@/components/daily-card";
 import { PulseCard } from "@/components/pulse-card";
 import { pulseDue } from "@/lib/pulse";
@@ -50,12 +51,15 @@ function greeting() {
   return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 }
 
+const KIND = { note: "Note", video: "Video", practice: "Practice question" } as const;
+
 export default async function Dashboard() {
   const user = await currentUser();
   if (!user) redirect("/login");
   const student = user.role === "STUDENT";
   const steps = await nextSteps(user);
   const [daily, progress] = await Promise.all([dailyProblem(user), student ? studentProgress(user.institutionId, user.id) : null]);
+  const learning = student ? await learningPath(user) : null;
   const level = progress?.summary.level;
   const announcements = await announcementsFor(user);
   const allowed = student ? [] : await staffCohortIds(user);
@@ -94,6 +98,19 @@ export default async function Dashboard() {
       </section>
       <section className="home-grid">
         <div className="home-main">
+          {learning && learning.total > 0 && (
+            <section className="panel continue-card" aria-labelledby="continue-title">
+              <div>
+                <h2 id="continue-title">{learning.current ? "Continue learning" : "Course material finished"}</h2>
+                {learning.current?.next
+                  ? <p><strong>{learning.current.next.title}</strong><span>{KIND[learning.current.next.kind]} · Module {learning.current.order}: {learning.current.name}</span></p>
+                  : <p><span>You have ticked off every note, video and practice question. Revise, or try the daily problem.</span></p>}
+                <div className="progress-meta"><span>Course progress</span><strong>{learning.percent}% · {learning.done} of {learning.total}</strong></div>
+                <div className="track"><span style={{ width: `${learning.percent}%` }} /></div>
+              </div>
+              <Link className="button" href={learning.current ? `/curriculum/${learning.current.id}` : "/curriculum"}>{learning.current ? (learning.done ? "Continue" : "Start learning") : "Open curriculum"}</Link>
+            </section>
+          )}
           {daily && student && <DailyCard daily={daily} canSolve />}
               <h2 className="section-title">Do next</h2>
           {steps.length ? (

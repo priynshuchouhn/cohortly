@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function MyProgress() {
   const me = await currentUser();
   if (!me) redirect("/login");
-  if (me.role !== "STUDENT") redirect("/people");
+  if (me.role !== "STUDENT") redirect("/students");
   const data = await studentProgress(me.institutionId, me.id);
   if (!data) redirect("/dashboard");
   return (

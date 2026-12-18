@@ -84,7 +84,7 @@ export async function askToJoin(user: SessionUser, code: string) {
   const before = await CohortRequest.findOneAndUpdate({ userId: user.id }, { institutionId: cohort.institutionId, cohortId: cohort._id }, { upsert: true, returnDocument: "before" });
   if (!before || String(before.cohortId) !== String(cohort._id)) {
     const staff = await User.find({ institutionId: cohort.institutionId, status: "ACTIVE", $or: [{ _id: { $in: cohort.instructorIds ?? [] } }, { role: "INSTRUCTOR", cohortId: cohort._id }, { role: "ADMIN" }] }).distinct("_id");
-    await notify(staff, { title: `${user.name} asked to join ${cohort.name}`, message: "Approve or decline the request on the People page.", type: "JOIN", link: "/people" });
+    await notify(staff, { title: `${user.name} asked to join ${cohort.name}`, message: "Approve or decline the request on the cohort's page.", type: "JOIN", link: `/cohorts/${cohort._id}#requests` });
   }
   return { cohort: cohort.name as string };
 }

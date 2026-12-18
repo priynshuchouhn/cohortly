@@ -9,6 +9,7 @@ import { connectDb } from "@/lib/db";
 import { Cohort } from "@/lib/models";
 import { cohortReport } from "@/lib/reports";
 import { cohortInsights } from "@/lib/insights";
+import { cohortLearning } from "@/lib/path";
 import { AttentionList, BehaviourTable, MasteryGrid, PulsePanel, RiskPill, RubricTable } from "@/components/insights";
 import { cohortPulse } from "@/lib/pulse";
 import { staffCohortIds } from "@/lib/services";
@@ -31,7 +32,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
     return <><PageHeader title="Program analytics" subtitle="Evidence from attendance, submissions, and verified progress" /><div className="panel empty">No cohorts to analyse yet.</div></>;
   }
   const cohortId = String(cohort._id);
-  const [report, insights] = await Promise.all([cohortReport(me.institutionId, cohortId), cohortInsights(me.institutionId, cohortId)]);
+  const [report, insights, learning] = await Promise.all([cohortReport(me.institutionId, cohortId), cohortInsights(me.institutionId, cohortId), cohortLearning(me.institutionId, cohortId)]);
   const riskOf = new Map(insights.students.map(s => [s.id, s.risk]));
   const pulse = await cohortPulse(me.institutionId, cohortId);
   const rank = { high: 0, watch: 1, ok: 2 };
@@ -83,7 +84,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
       </section>
       <div className="table-wrap" id="students">
         <table>
-          <thead><tr><th>Student</th><th>Attendance</th><th>Approved</th><th>Points</th><th>Awaiting review</th><th>Needs changes</th><th>How they are doing</th></tr></thead>
+          <thead><tr><th>Student</th><th>Attendance</th><th>Approved</th><th>Points</th><th>Awaiting review</th><th>Needs changes</th><th title="Notes, videos and practice questions the student ticked as done">Course material</th><th>How they are doing</th></tr></thead>
           <tbody>
             {report.students.length ? [...report.students].sort((a, b) => rank[riskOf.get(a.id)?.level ?? "ok"] - rank[riskOf.get(b.id)?.level ?? "ok"] || a.name.localeCompare(b.name)).map(s => (
               <tr key={s.id}>
@@ -93,9 +94,10 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
                 <td>{s.points}</td>
                 <td>{s.waiting}</td>
                 <td>{s.needsChanges}</td>
+                <td>{learning.total ? <>{learning.of(s.id).percent}%<span className="metric-note"> · {learning.of(s.id).done}/{learning.total}</span></> : "—"}</td>
                 <td><RiskPill level={riskOf.get(s.id)?.level ?? "ok"} /></td>
               </tr>
-            )) : <tr><td colSpan={7} className="empty">No active students in this cohort.</td></tr>}
+            )) : <tr><td colSpan={8} className="empty">No active students in this cohort.</td></tr>}
           </tbody>
         </table>
       </div>

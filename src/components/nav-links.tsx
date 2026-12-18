@@ -4,8 +4,7 @@ import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Bell, BookOpen, UserRound, CalendarDays, ChartNoAxesCombined, CircleHelp, ClipboardCheck, Handshake, Home, KeyRound, ListChecks, LogOut, Menu, MessageCircleQuestion, NotebookPen, RotateCcw, QrCode, Settings, TrendingUp, Trophy, Users,
-} from "lucide-react";
+  Bell, BookOpen, UserRound, CalendarDays, ChartNoAxesCombined, CircleHelp, ClipboardCheck, Handshake, Home, KeyRound, ListChecks, LogOut, Menu, MessageCircleQuestion, NotebookPen, RotateCcw, QrCode, Settings, TrendingUp, Trophy, Users, School, Presentation } from "lucide-react";
 import type { Role } from "@/lib/models";
 
 type Item = { href: string; label: string; icon: typeof Bell; also?: string[]; count?: "unread" | "review" };
@@ -52,7 +51,9 @@ function menu(role: Role): Group[] {
       { href: "/curriculum", label: "Curriculum", icon: BookOpen },
     ] },
     { title: "Track", items: [
-      { href: "/people", label: role === "ADMIN" ? "People and cohorts" : "Students", icon: Users, also: ["/students"] },
+      { href: "/cohorts", label: "Cohorts", icon: School },
+      ...(role === "ADMIN" ? [{ href: "/instructors", label: "Instructors", icon: Presentation }] : []),
+      { href: "/students", label: "Students", icon: Users, also: ["/people"] },
       { href: "/leaderboard", label: "Leaderboard", icon: Trophy },
       { href: "/analytics", label: "Analytics", icon: ChartNoAxesCombined },
     ] },
@@ -68,9 +69,9 @@ function menu(role: Role): Group[] {
 const PRIMARY: Record<Role, string[]> = {
   STUDENT: ["/dashboard", "/assignments", "/attend", "/calendar"],
   INSTRUCTOR: ["/dashboard", "/calendar", "/submissions", "/assignments"],
-  ADMIN: ["/dashboard", "/people", "/submissions", "/analytics"],
+  ADMIN: ["/dashboard", "/cohorts", "/students", "/submissions"],
 };
-const SHORT: Record<string, string> = { "/submissions": "Review", "/people": "People", "/calendar": "Sessions" };
+const SHORT: Record<string, string> = { "/submissions": "Review", "/calendar": "Sessions" };
 
 function useActive() {
   const pathname = usePathname();
