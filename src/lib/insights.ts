@@ -2,7 +2,7 @@ import { connectDb } from "./db";
 import { Assignment, Attendance, Cohort, DailySolve, Module, Session, Submission, User } from "./models";
 import type { SessionUser } from "./auth";
 import { effectiveDeadline, staffCohortIds } from "./services";
-import { getSettings } from "./settings";
+import { courseFor, rubricFor } from "./courses";
 
 const DAY = 86_400_000;
 const ATTENDED = ["PRESENT", "LATE"];
@@ -102,6 +102,9 @@ export function weakest(shares: Record<string, { share: number }>) {
   return sorted[sorted.length - 1][1].share - sorted[0][1].share >= 0.1 ? sorted[0][0] : null;
 }
 
+/** When a student joined their cohort: the date an admin recorded, or when the account was created. */
+export const joinedAt = (student: { enrollmentDate?: Date | string | null; createdAt?: Date | string | null }) => new Date(student.enrollmentDate ?? student.createdAt ?? 0).getTime();
+
 /* ------------------------------------------------------------ one cohort */
 
 export type StudentInsight = {
@@ -113,13 +116,14 @@ export type StudentInsight = {
 export async function cohortInsights(institutionId: string, cohortId: string, now = Date.now()) {
   await connectDb();
   const scope = { institutionId, cohortId };
+  const course = await courseFor(institutionId, cohortId);
   const [settings, students, modules, assignments, submissions, sessions, solves] = await Promise.all([
-    getSettings(institutionId),
-    User.find({ ...scope, role: "STUDENT", status: "ACTIVE" }).select("name email").sort({ name: 1 }).lean(),
-    Module.find({ institutionId, status: { $ne: "DRAFT" } }).select("name order minimumVerified").sort({ order: 1 }).lean(),
+    rubricFor(institutionId, cohortId).then(rubric => ({ rubric })),
+    User.find({ ...scope, role: "STUDENT", status: "ACTIVE" }).select("name email enrollmentDate createdAt").sort({ name: 1 }).lean(),
+    Module.find({ institutionId, courseId: course._id, status: { $ne: "DRAFT" } }).select("name order minimumVerified").sort({ order: 1 }).lean(),
     Assignment.find(scope).select("moduleId deadline extensions problems._id").lean(),
     Submission.find(scope).select("studentId assignmentId problemId status late evaluation.marks evaluation.rubric evaluation.evaluatedAt versions.submittedAt").lean(),
-    Session.find({ ...scope, endsAt: { $lt: new Date(now) }, status: { $ne: "CANCELLED" } }).select("_id").sort({ startsAt: 1 }).lean(),
+    Session.find({ ...scope, endsAt: { $lt: new Date(now) }, status: { $ne: "CANCELLED" } }).select("startsAt").sort({ startsAt: 1 }).lean(),
     DailySolve.find({ cohortId }).select("studentId createdAt").lean(),
   ]);
   const records: any[] = sessions.length ? await Attendance.find({ sessionId: { $in: sessions.map((s: any) => s._id) } }).select("sessionId studentId status markedAt").lean() : [];
@@ -134,13 +138,15 @@ export async function cohortInsights(institutionId: string, cohortId: string, no
     const subs = (submissions as any[]).filter(s => String(s.studentId) === id);
     const mine = records.filter(r => String(r.studentId) === id);
     const statusAt = new Map<string, string>(mine.map(r => [String(r.sessionId), r.status]));
-    const attendance = (sessions as any[]).filter(s => statusAt.get(String(s._id)) !== "EXCUSED").map(s => ATTENDED.includes(statusAt.get(String(s._id)) ?? ""));
+    // Sessions and deadlines from before the student joined are not held against them.
+    const joined = joinedAt(student);
+    const attendance = (sessions as any[]).filter(s => new Date(s.startsAt).getTime() >= joined && statusAt.get(String(s._id)) !== "EXCUSED").map(s => ATTENDED.includes(statusAt.get(String(s._id)) ?? ""));
 
     let dueProblems = 0, missedProblems = 0;
     const submitted = new Set(subs.map(s => `${s.assignmentId}:${s.problemId}`));
     for (const a of assignments as any[]) {
       const deadline = effectiveDeadline(a, id);
-      if (!deadline || deadline.getTime() >= now) continue;
+      if (!deadline || deadline.getTime() >= now || deadline.getTime() < joined) continue;
       for (const p of a.problems ?? []) { dueProblems += 1; if (!submitted.has(`${a._id}:${p._id}`)) missedProblems += 1; }
     }
     const activity = [

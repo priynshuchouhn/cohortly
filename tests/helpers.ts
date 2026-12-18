@@ -63,7 +63,7 @@ export async function seedWorld() {
     { institutionId, name: "Beta", code: "BETA", startDate: hours(-24 * 30), endDate: hours(24 * 90), status: "ACTIVE" },
   ]);
   const person = (name: string, role: string, extra: Record<string, unknown> = {}) =>
-    User.create({ institutionId, name, email: `${name.toLowerCase().replace(/\W+/g, ".")}@test.dev`, role, passwordHash: "x", status: "ACTIVE", ...extra });
+    User.create({ institutionId, name, email: `${name.toLowerCase().replace(/\W+/g, ".")}@test.dev`, role, passwordHash: "x", status: "ACTIVE", enrollmentDate: role === "STUDENT" ? hours(-24 * 60) : undefined, ...extra });
   const admin = await person("Ada Admin", "ADMIN");
   const teacher = await person("Tara Teacher", "INSTRUCTOR", { cohortId: alpha._id });
   const betaTeacher = await person("Bo Teacher", "INSTRUCTOR", { cohortId: beta._id });

@@ -9,6 +9,7 @@ import { derivedKey } from "./secrets";
 import { notify } from "./notify";
 import { audit } from "./audit";
 import { getSettings } from "./settings";
+import { courseFor, rubricFor } from "./courses";
 import type { inlineCommentSchema } from "./validation";
 import type { evaluationSchema, submissionSchema } from "./validation";
 
@@ -125,7 +126,10 @@ export async function staffDashboard(user: SessionUser) {
 
 export async function eligibility(studentId: string, institutionId: string) {
   await connectDb();
-  const modules = await Module.find({ institutionId, status: "PUBLISHED" }).sort({ order: 1 }).lean();
+  // A student follows the curriculum of the course their cohort is studying.
+  const student = await User.findOne({ _id: studentId, institutionId }).select("cohortId").lean();
+  const course = await courseFor(institutionId, student?.cohortId);
+  const modules = await Module.find({ institutionId, courseId: course._id, status: "PUBLISHED" }).sort({ order: 1 }).lean();
   const assignments = await Assignment.find({ institutionId }).select("moduleId").lean();
   const assignmentMap = new Map<string, string>(assignments.map((a: { _id: unknown; moduleId: unknown }) => [String(a._id), String(a.moduleId)]));
   const approved = await Submission.find({ institutionId, studentId, status: "APPROVED" }).select("assignmentId problemId").lean();
@@ -228,12 +232,18 @@ export async function createSubmission(user: SessionUser, input: z.infer<typeof 
   } else if (assignment.audioRequired) {
     throw new HttpError(400, "This assignment needs a spoken explanation. Record one before submitting.");
   }
-  const version = { code: input.code, explanation: input.explanation, leetcodeUrl: input.leetcodeUrl || undefined, audioUrl, submittedAt: new Date() };
+  const kind: "CODE" | "LINK" | "TEXT" = (assignment.problems as { _id: unknown; kind?: "CODE" | "LINK" | "TEXT" }[]).find(p => String(p._id) === input.problemId)?.kind ?? "CODE";
+  const invalid = (_field: string, message: string) => new HttpError(400, message);
+  if (kind === "LINK") { if (!input.link) throw invalid("link", "Paste the link to your work"); }
+  else if ((input.code?.trim().length ?? 0) < 10) throw invalid("code", kind === "TEXT" ? "Write at least a sentence" : "Paste your solution code");
+  if (kind === "CODE" && !input.language) throw invalid("language", "Choose the language you used");
+  const language = kind === "CODE" ? input.language : undefined;
+  const version = { code: kind === "LINK" ? undefined : input.code, link: kind === "LINK" ? input.link : undefined, explanation: input.explanation, leetcodeUrl: input.leetcodeUrl || undefined, audioUrl, submittedAt: new Date() };
   const key = { assignmentId: input.assignmentId, problemId: input.problemId, studentId: user.id };
   let item = await Submission.findOne(key);
   const first = !item;
   if (!item) {
-    item = new Submission({ ...key, institutionId: user.institutionId, cohortId: user.cohortId, language: input.language, status: "AWAITING_INSTRUCTOR_REVIEW", versions: [version], late });
+    item = new Submission({ ...key, institutionId: user.institutionId, cohortId: user.cohortId, language, status: "AWAITING_INSTRUCTOR_REVIEW", versions: [version], late });
   } else {
     if (item.status === "APPROVED") throw new HttpError(409, "This solution is already approved and cannot be replaced");
     // Versions are append-only. Feedback stays attached to the version it was given for.
@@ -243,14 +253,15 @@ export async function createSubmission(user: SessionUser, input: z.infer<typeof 
       item.set("evaluation", undefined);
     }
     item.versions.push(version);
-    item.language = input.language;
+    item.language = language;
     item.status = "RESUBMITTED";
     item.late = late;
   }
 
-  const others = await Submission.find({ assignmentId: input.assignmentId, problemId: input.problemId, studentId: { $ne: user.id } }).select("versions.code").lean();
+  // Only code is compared between classmates; links and written answers are not.
+  const others = kind !== "CODE" ? [] : await Submission.find({ assignmentId: input.assignmentId, problemId: input.problemId, studentId: { $ne: user.id } }).select("versions.code").lean();
   item.similarityFlags = others
-    .map((o: { _id: unknown; versions?: { code?: string }[] }) => ({ otherSubmissionId: o._id, score: similarity(input.code, o.versions?.at(-1)?.code ?? "") }))
+    .map((o: { _id: unknown; versions?: { code?: string }[] }) => ({ otherSubmissionId: o._id, score: similarity(input.code ?? "", o.versions?.at(-1)?.code ?? "") }))
     .filter((f: { score: number }) => f.score >= SIMILARITY_THRESHOLD);
   await item.save();
 
@@ -273,7 +284,7 @@ export async function evaluateSubmission(user: SessionUser, id: string, input: z
   let marks = input.marks ?? 0;
   let rubric: { key: string; label: string; score: number; max: number }[] | undefined;
   if (input.rubric && Object.keys(input.rubric).length) {
-    const criteria = (await getSettings(user.institutionId)).rubric;
+    const criteria = await rubricFor(user.institutionId, (await Submission.findById(id).select("cohortId").lean())?.cohortId);
     rubric = criteria.map(c => ({ key: c.key, label: c.label, max: c.max, score: Math.min(c.max, input.rubric![c.key] ?? 0) }));
     const total = rubric.reduce((n, c) => n + c.max, 0);
     marks = total ? Math.round((rubric.reduce((n, c) => n + c.score, 0) / total) * 100) : 0;

@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { sendInvite } from "@/lib/mail";
+import { getSettings } from "@/lib/settings";
 import { requireUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { User } from "@/lib/models";
@@ -36,5 +38,7 @@ export const POST = route(async req => {
   });
   // Shown once. It is unique to this account and must be replaced at first sign-in.
   await audit(actor, { action: "person.create", targetType: "User", targetId: user._id, summary: `Created a ${input.role.toLowerCase()} account for ${input.name}` });
-  return NextResponse.json({ id: user._id, temporaryPassword: password }, { status: 201 });
+  // They also get an emailed link to choose their own password, when a mail server is set up.
+  const invited = await sendInvite(user, (await getSettings(actor.institutionId)).name);
+  return NextResponse.json({ id: user._id, temporaryPassword: password, invited }, { status: 201 });
 });

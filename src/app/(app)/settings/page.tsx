@@ -7,6 +7,8 @@ import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { User } from "@/lib/models";
 import { getSettings } from "@/lib/settings";
+import { EmailToggle } from "@/components/email-toggle";
+import { mailConfigured } from "@/lib/mail";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +29,10 @@ export default async function SettingsPage() {
         <section className="panel">
           <div className="panel-head"><h2>This device</h2></div>
           <DeviceSettings vapidKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY ? process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY : undefined} />
+        </section>
+        <section className="panel">
+          <div className="panel-head"><h2>Email</h2></div>
+          <EmailToggle initial={(await User.findById(me.id).select("emailNotifications").lean())?.emailNotifications !== false} configured={mailConfigured()} />
         </section>
         <section className="panel">
           <div className="panel-head"><h2>Calendar feed</h2></div>

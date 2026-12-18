@@ -4,6 +4,7 @@ import { ImportPeople } from "@/components/import-people";
 import { Filters, Pager } from "@/components/pager";
 import { pageOf, peopleFilter } from "@/lib/listing";
 import { format } from "date-fns";
+import { listCourses } from "@/lib/courses";
 import { PageHeader } from "@/components/page-header";
 import { Modal } from "@/components/modal";
 import { ApiForm } from "@/components/api-form";
@@ -16,8 +17,8 @@ import { peopleScope, staffCohortIds } from "@/lib/services";
 
 export const dynamic = "force-dynamic";
 
-type Person = { _id: unknown; name: string; email: string; role: string; status: string; leetcodeUsername?: string; leetcode?: { easy?: number; medium?: number; hard?: number; syncedAt?: Date; error?: string }; cohortId?: { _id: unknown; name?: string } };
-type CohortRow = { _id: unknown; name: string; code: string; status: string; startDate?: Date; endDate?: Date; instructorIds?: { _id: unknown; name?: string }[] };
+type Person = { enrollmentDate?: Date; _id: unknown; name: string; email: string; role: string; status: string; leetcodeUsername?: string; leetcode?: { easy?: number; medium?: number; hard?: number; syncedAt?: Date; error?: string }; cohortId?: { _id: unknown; name?: string } };
+type CohortRow = { courseId?: unknown; _id: unknown; name: string; code: string; status: string; startDate?: Date; endDate?: Date; instructorIds?: { _id: unknown; name?: string }[] };
 const day = (d?: Date) => (d ? new Date(d).toISOString().slice(0, 10) : undefined);
 
 type Params = Record<string, string | string[] | undefined>;
@@ -36,6 +37,7 @@ export default async function People({ searchParams }: { searchParams: Promise<P
   const scope = await peopleScope(me);
   const conditions = { $and: [scope, peopleFilter(params)] };
   const { page, skip, limit } = pageOf(params);
+  const courses = await listCourses(me.institutionId);
   const [people, total, everyone, instructors, cohorts, counts] = await Promise.all([
     User.find(conditions).select("-passwordHash").populate("cohortId", "name").sort({ role: 1, name: 1 }).skip(skip).limit(limit).lean() as Promise<Person[]>,
     User.countDocuments(conditions),
@@ -60,6 +62,7 @@ export default async function People({ searchParams }: { searchParams: Promise<P
               <ApiForm action="/api/cohorts" submitLabel="Create cohort" success="Cohort created">
                 <label className="field">Name<input name="name" minLength={2} required placeholder="DSA Autumn 2027" /></label>
                 <label className="field">Short code<input name="code" minLength={2} maxLength={12} required placeholder="DSA27B" /></label>
+                <label className="field">Course<select name="courseId" defaultValue={String(courses[0]._id)}>{courses.map(k => <option key={String(k._id)} value={String(k._id)}>{k.name}</option>)}</select></label>
                 <div className="form-row">
                   <label className="field">Starts<input name="startDate" type="date" required /></label>
                   <label className="field">Ends<input name="endDate" type="date" required /></label>
@@ -97,11 +100,12 @@ export default async function People({ searchParams }: { searchParams: Promise<P
       <div className="stack">
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Cohort</th><th>Code</th><th>Dates</th><th>Instructors</th><th>Students</th><th>Status</th>{admin && <th />}</tr></thead>
+            <thead><tr><th>Cohort</th><th>Course</th><th>Code</th><th>Dates</th><th>Instructors</th><th>Students</th><th>Status</th>{admin && <th />}</tr></thead>
             <tbody>
               {cohorts.length ? cohorts.map(c => (
                 <tr key={String(c._id)}>
                   <td><strong>{c.name}</strong></td>
+                  <td>{courses.find(k => String(k._id) === String(c.courseId))?.name ?? courses[0].name}</td>
                   <td>{c.code}</td>
                   <td>{c.startDate ? format(new Date(c.startDate), "d MMM yyyy") : "—"} – {c.endDate ? format(new Date(c.endDate), "d MMM yyyy") : "—"}</td>
                   <td>{[...(c.instructorIds ?? []).map(i => i.name), ...instructors.filter(p => String(p.cohortId?._id) === String(c._id)).map(p => p.name)].filter((n, i, all) => n && all.indexOf(n) === i).join(", ") || "—"}</td>
@@ -112,6 +116,7 @@ export default async function People({ searchParams }: { searchParams: Promise<P
                       <Modal label="Edit" title={`Edit ${c.name}`} link>
                         <ApiForm action={`/api/cohorts/${c._id}`} method="PATCH" submitLabel="Save changes" success="Cohort updated">
                           <label className="field">Name<input name="name" minLength={2} required defaultValue={c.name} /></label>
+                          <label className="field">Course<select name="courseId" defaultValue={String(c.courseId ?? courses[0]._id)}>{courses.map(k => <option key={String(k._id)} value={String(k._id)}>{k.name}</option>)}</select></label>
                           <div className="form-row">
                             <label className="field">Short code<input name="code" minLength={2} maxLength={12} required defaultValue={c.code} /></label>
                             <label className="field">Status
@@ -178,6 +183,7 @@ export default async function People({ searchParams }: { searchParams: Promise<P
                             </label>
                           </div>
                           <label className="field">LeetCode username<input name="leetcodeUsername" data-empty="null" defaultValue={p.leetcodeUsername} /></label>
+                          {p.role === "STUDENT" && <label className="field">Joined on <span className="optional">sessions and deadlines before this date are not counted against them</span><input name="enrollmentDate" type="date" defaultValue={p.enrollmentDate ? new Date(p.enrollmentDate).toISOString().slice(0, 10) : undefined} /></label>}
                         </ApiForm>
                         <div className="divider">or</div>
                         <ApiForm

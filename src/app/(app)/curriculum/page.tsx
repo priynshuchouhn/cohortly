@@ -7,6 +7,7 @@ import { ApiForm } from "@/components/api-form";
 import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { Module, Practice } from "@/lib/models";
+import { courseFor, listCourses, type CourseRow } from "@/lib/courses";
 import { ActionButton } from "@/components/action-button";
 import { eligibility } from "@/lib/services";
 
@@ -31,29 +32,66 @@ function ModuleFields({ module: m, nextOrder }: { module?: Row; nextOrder?: numb
   );
 }
 
-export default async function Curriculum() {
+function CourseFields({ course }: { course?: CourseRow }) {
+  return (
+    <>
+      <label className="field">Name<input name="name" minLength={2} maxLength={80} required defaultValue={course?.name} placeholder="React and web development" /></label>
+      <label className="field">Description <span className="optional">optional</span><textarea name="description" rows={2} maxLength={500} defaultValue={course?.description} /></label>
+      <label className="field">Rubric <span className="optional">one criterion per line as Name: marks. Leave blank to use the institution&apos;s rubric.</span>
+        <textarea name="rubric" rows={3} data-lines="" defaultValue={course?.rubric?.map(c => `${c.label}: ${c.max}`).join("\n")} placeholder={"Works as specified: 50\nCode quality: 30\nDesign: 20"} />
+      </label>
+      <label className="field">Level names <span className="optional">up to 10, one per line, lowest first. Leave blank for the defaults.</span>
+        <textarea name="levelNames" rows={3} data-lines="" defaultValue={course?.levelNames?.join("\n")} placeholder={"Newcomer\nComponent Crafter\nState Tamer"} />
+      </label>
+    </>
+  );
+}
+
+export default async function Curriculum({ searchParams }: { searchParams: Promise<{ course?: string }> }) {
   const me = await currentUser();
   if (!me) redirect("/login");
   await connectDb();
   const student = me.role === "STUDENT";
   // Admins and instructors both shape the curriculum; every change is recorded in the audit log.
   const admin = me.role !== "STUDENT";
+  const courses = await listCourses(me.institutionId);
+  const requested = (await searchParams).course;
+  const course = student ? await courseFor(me.institutionId, me.cohortId) : courses.find(c => String(c._id) === requested) ?? courses[0];
+  const courseId = String(course._id);
   const modules: Row[] = student
     ? await eligibility(me.id, me.institutionId)
-    : await Module.find({ institutionId: me.institutionId }).sort({ order: 1 }).lean();
-  const pool: { _id: unknown; title: string; url?: string; difficulty: string }[] = admin ? await Practice.find({ institutionId: me.institutionId }).sort({ createdAt: 1, _id: 1 }).lean() : [];
+    : await Module.find({ institutionId: me.institutionId, courseId }).sort({ order: 1 }).lean();
+  const pool: { _id: unknown; title: string; url?: string; difficulty: string }[] = admin ? await Practice.find({ institutionId: me.institutionId, courseId }).sort({ createdAt: 1, _id: 1 }).lean() : [];
   const nextOrder = modules.reduce((max, m) => Math.max(max, m.order), 0) + 1;
   return (
     <>
       <PageHeader
-        title="Curriculum"
+        title={courses.length > 1 || !student ? `Curriculum: ${course.name}` : "Curriculum"}
         subtitle={student ? "Work through the modules in order. Open one for its notes, videos, practice and assignments." : "The modules students work through in order. Open one to add notes, videos and practice questions."}
         action={admin ? (
           <Modal label="Add module" title="Add module">
-            <ApiForm action="/api/modules" submitLabel="Add module" success="Module added"><ModuleFields nextOrder={nextOrder} /></ApiForm>
+            <ApiForm action="/api/modules" submitLabel="Add module" success="Module added"><input type="hidden" name="courseId" value={courseId} /><ModuleFields nextOrder={nextOrder} /></ApiForm>
           </Modal>
         ) : undefined}
       />
+      {!student && (
+        <div className="course-bar">
+          <nav className="chips" aria-label="Course" style={{ margin: 0 }}>
+            {courses.map(c => <Link key={String(c._id)} href={`/curriculum?course=${c._id}`} className={String(c._id) === courseId ? "active" : undefined}>{c.name}</Link>)}
+          </nav>
+          {me.role === "ADMIN" && (
+            <span className="actions">
+              <Modal label="Edit course" title={`Edit ${course.name}`} link>
+                <ApiForm action={`/api/courses/${courseId}`} method="PATCH" submitLabel="Save changes" success="Course updated"><CourseFields course={course} /></ApiForm>
+              </Modal>
+              <Modal label="New course" title="New course" link>
+                <ApiForm action="/api/courses" submitLabel="Create course" success="Course created"><CourseFields /></ApiForm>
+              </Modal>
+            </span>
+          )}
+        </div>
+      )}
+      {!student && <p className="metric-note" style={{ margin: "-4px 0 16px" }}>{course.description ? `${course.description} ` : ""}A course has its own modules, daily problems, rubric and level names. Each cohort studies one course; set that when you create or edit the cohort.</p>}
       {modules.length === 0 && <div className="panel empty">No modules have been published yet.</div>}
       <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))" }}>
         {modules.map(m => {
@@ -93,6 +131,7 @@ export default async function Curriculum() {
             <Modal label="Add problem" title="Add a daily problem">
               <ApiForm action="/api/practice" submitLabel="Add problem" success="Added to the daily pool">
                 <label className="field">Title<input name="title" minLength={2} maxLength={120} required placeholder="Valid Parentheses" /></label>
+                <input type="hidden" name="courseId" value={courseId} />
                 <label className="field">Link <span className="optional">optional, for example a LeetCode problem page</span><input name="url" type="url" placeholder="https://leetcode.com/problems/valid-parentheses/" /></label>
                 <label className="field">Difficulty
                   <select name="difficulty" defaultValue="EASY"><option value="EASY">Easy</option><option value="MEDIUM">Medium</option><option value="HARD">Hard</option></select>

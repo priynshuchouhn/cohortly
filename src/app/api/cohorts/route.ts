@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireCourse } from "@/lib/courses";
 import { requireUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { Cohort } from "@/lib/models";
@@ -22,7 +23,8 @@ export const POST = route(async req => {
   const user = await requireUser(req, ["ADMIN"]);
   const input = cohortSchema.parse(await req.json());
   await connectDb();
-  const cohort = await Cohort.create({ ...input, institutionId: user.institutionId });
+  const course = await requireCourse(user.institutionId, input.courseId);
+  const cohort = await Cohort.create({ ...input, courseId: course._id, institutionId: user.institutionId });
   await audit(user, { action: "cohort.create", targetType: "Cohort", targetId: cohort._id, summary: `Created cohort "${input.name}"` });
   return NextResponse.json(cohort, { status: 201 });
 });

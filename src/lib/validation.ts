@@ -8,6 +8,9 @@ export const passwordChangeSchema = z
   .object({ currentPassword: z.string().min(1), newPassword: z.string().min(10, "Use at least 10 characters").max(128) })
   .refine(x => x.newPassword !== x.currentPassword, { message: "Choose a password you have not used here before", path: ["newPassword"] });
 
+export const forgotPasswordSchema = z.object({ email: z.string().trim().email() });
+export const resetPasswordSchema = z.object({ token: z.string().regex(/^[a-f0-9]{64}$/, "This link is not valid"), password: z.string().min(10, "Use at least 10 characters").max(128) });
+
 export const personSchema = z.object({
   name: z.string().trim().min(2),
   email: z.string().email(),
@@ -16,8 +19,19 @@ export const personSchema = z.object({
   leetcodeUsername: z.string().trim().optional(),
 });
 
+/** "Correctness: 50" style lines from the course form. */
+const rubricLine = z.string().trim().regex(/^[^:]{2,40}:\s*\d{1,3}$/, "Write each criterion as Name: marks, for example Correctness: 50")
+  .transform(line => { const [label, max] = line.split(":"); return { label: label.trim(), max: Number(max) }; })
+  .refine(c => c.max >= 1 && c.max <= 100, "Marks must be between 1 and 100");
+export const courseSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  description: z.string().trim().max(500).optional(),
+  rubric: z.array(rubricLine).max(8).optional(),
+  levelNames: z.array(z.string().trim().min(2).max(30)).max(10).optional(),
+});
+
 export const cohortSchema = z
-  .object({ name: z.string().trim().min(2), code: z.string().trim().min(2).max(12), startDate: z.coerce.date(), endDate: z.coerce.date() })
+  .object({ courseId: objectId.optional(), name: z.string().trim().min(2), code: z.string().trim().min(2).max(12), startDate: z.coerce.date(), endDate: z.coerce.date() })
   .refine(x => x.endDate > x.startDate, { message: "End date must follow start date", path: ["endDate"] });
 
 export const sessionSchema = z
@@ -36,11 +50,15 @@ export const sessionSchema = z
   })
   .refine(x => x.endsAt > x.startsAt, { message: "End time must follow start time", path: ["endsAt"] });
 
+const httpUrl = z.string().url().refine(u => /^https?:\/\//i.test(u), "Use an http or https link");
+
 export const submissionSchema = z.object({
   assignmentId: objectId,
   problemId: objectId,
-  language: z.enum(["JAVA", "CPP", "PYTHON", "JAVASCRIPT"]),
-  code: z.string().min(10).max(100_000),
+  // Which of these is required depends on what the problem asks for; createSubmission checks that.
+  language: z.enum(["JAVA", "CPP", "PYTHON", "JAVASCRIPT"]).optional(),
+  code: z.string().max(100_000).optional(),
+  link: httpUrl.optional().or(z.literal("")),
   explanation: z.string().max(10_000).optional(),
   leetcodeUrl: z.string().url().optional().or(z.literal("")),
   audioUploadId: objectId.optional(),
@@ -61,9 +79,9 @@ export const attendanceMarkSchema = z.object({ token: z.string().min(1).max(1024
 
 /* Management */
 
-const httpUrl = z.string().url().refine(u => /^https?:\/\//i.test(u), "Use an http or https link");
 
 export const moduleSchema = z.object({
+  courseId: objectId.optional(),
   name: z.string().trim().min(2),
   description: z.string().trim().max(2000).optional(),
   objectives: z.array(z.string().trim().min(1)).max(20).optional(),
@@ -78,6 +96,7 @@ const problemSchema = z.object({
   url: httpUrl.optional().or(z.literal("")),
   difficulty: z.enum(["EASY", "MEDIUM", "HARD"]),
   points: z.number().int().min(0).max(1000).optional(),
+  kind: z.enum(["CODE", "LINK", "TEXT"]).default("CODE"),
 });
 export const assignmentSchema = z.object({
   cohortId: objectId,
@@ -98,7 +117,34 @@ export const assignmentPatchSchema = z.object({
   addProblems: z.array(problemSchema).max(30).optional(),
 });
 
+const quizQuestion = z.object({
+  text: z.string().trim().min(3).max(1000),
+  options: z.array(z.string().trim().min(1).max(300)).min(2, "Give at least two options").max(6),
+  answer: z.number().int().min(0).max(5),
+  points: z.number().int().min(1).max(100).default(1),
+});
+export const quizSchema = z.object({
+  cohortId: objectId,
+  moduleId: objectId.optional().or(z.literal("")),
+  title: z.string().trim().min(3).max(120),
+  instructions: z.string().trim().max(2000).optional(),
+  timeLimitMinutes: z.coerce.number().int().min(1).max(300).optional(),
+  closesAt: z.coerce.date().optional(),
+  questions: z.array(quizQuestion).min(1, "Add at least one question").max(60),
+});
+export const quizPatchSchema = z.object({
+  title: z.string().trim().min(3).max(120).optional(),
+  instructions: z.string().trim().max(2000).optional(),
+  timeLimitMinutes: z.coerce.number().int().min(1).max(300).nullable().optional(),
+  closesAt: z.coerce.date().nullable().optional(),
+  status: z.enum(["DRAFT", "PUBLISHED"]).optional(),
+});
+export const quizAnswersSchema = z.object({ answers: z.array(z.number().int().min(-1).max(5)).max(60) });
+
+export const announcementSchema = z.object({ cohortId: objectId.optional().or(z.literal("")), title: z.string().trim().min(3).max(120), body: z.string().trim().min(3).max(4000), pinned: z.boolean().optional() });
+
 export const personPatchSchema = z.object({
+  enrollmentDate: z.coerce.date().max(new Date(Date.now() + 366 * 86_400_000)).optional(),
   name: z.string().trim().min(2).optional(),
   cohortId: objectId.nullable().optional(),
   status: z.enum(["ACTIVE", "INACTIVE"]).optional(),
@@ -107,6 +153,7 @@ export const personPatchSchema = z.object({
 });
 
 export const cohortPatchSchema = z.object({
+  courseId: objectId.optional(),
   name: z.string().trim().min(2).optional(),
   code: z.string().trim().min(2).max(12).optional(),
   startDate: z.coerce.date().optional(),
@@ -195,6 +242,6 @@ export const inlineCommentSchema = z.object({ versionId: objectId, line: z.numbe
 export const extensionSchema = z.object({ studentId: objectId, deadline: z.coerce.date().nullable(), reason: z.string().trim().max(300).optional() });
 export const postSchema = z.object({ targetType: z.enum(["ASSIGNMENT", "SESSION"]), targetId: objectId, parentId: objectId.optional(), body: z.string().trim().min(2).max(4000) });
 export const absenceSchema = z.object({ sessionId: objectId, reason: z.string().trim().min(5, "Give a short reason").max(500) });
-export const practiceSchema = z.object({ title: z.string().trim().min(2).max(120), url: z.string().trim().url().refine(u => /^https?:\/\//i.test(u), "Use an http or https link").optional().or(z.literal("")), difficulty: z.enum(["EASY", "MEDIUM", "HARD"]) });
+export const practiceSchema = z.object({ courseId: objectId.optional(), title: z.string().trim().min(2).max(120), url: z.string().trim().url().refine(u => /^https?:\/\//i.test(u), "Use an http or https link").optional().or(z.literal("")), difficulty: z.enum(["EASY", "MEDIUM", "HARD"]) });
 export const absenceDecisionSchema = z.object({ status: z.enum(["APPROVED", "DECLINED"]) });
 export const pushSubscriptionSchema = z.object({ endpoint: z.string().url().max(1000), keys: z.object({ p256dh: z.string().min(10).max(300), auth: z.string().min(10).max(300) }) });

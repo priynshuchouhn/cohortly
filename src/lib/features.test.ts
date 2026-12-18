@@ -151,6 +151,8 @@ describe("xp and levels", () => {
     expect(levelFor(55).progress).toBeCloseTo(0.5);
     expect(levelFor(1_000_000)).toMatchObject({ number: LEVELS.length, next: null, progress: 1 });
     expect(LEVELS.every((l, i) => i === 0 || l.at > LEVELS[i - 1].at)).toBe(true);
+    // A course can rename levels; missing names fall back to the defaults.
+    expect(levelFor(30, ["Newcomer", "Markup Maker"])).toMatchObject({ number: 2, name: "Markup Maker", nextName: "Hash Mapper" });
   });
 });
 

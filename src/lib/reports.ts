@@ -46,7 +46,7 @@ export async function cohortReport(institutionId: string, cohortId: string) {
   const scope = { institutionId, cohortId };
   const now = new Date();
   const [students, sessions, submissions, assignments, board] = await Promise.all([
-    User.find({ ...scope, role: "STUDENT", status: "ACTIVE" }).select("name email").sort({ name: 1 }).lean(),
+    User.find({ ...scope, role: "STUDENT", status: "ACTIVE" }).select("name email enrollmentDate createdAt").sort({ name: 1 }).lean(),
     Session.find({ ...scope, endsAt: { $lt: now }, status: { $ne: "CANCELLED" } }).select("title startsAt").sort({ startsAt: 1 }).lean(),
     Submission.find(scope).select("studentId status assignmentId problemId language late evaluation.marks evaluation.evaluatedAt versions.submittedAt updatedAt").lean(),
     Assignment.find(scope).select("title deadline problems._id problems.title").lean(),
@@ -56,21 +56,24 @@ export async function cohortReport(institutionId: string, cohortId: string) {
   const overdue = assignments.some((a: { deadline?: Date }) => a.deadline && new Date(a.deadline) < now);
   const byId = new Map(board.map(r => [r.id, r]));
 
-  const studentRows: StudentReport[] = students.map((s: { _id: unknown; name: string; email: string }) => {
+  const studentRows: StudentReport[] = students.map((s: { _id: unknown; name: string; email: string; enrollmentDate?: Date; createdAt?: Date }) => {
     const id = String(s._id);
     const mine = records.filter((r: { studentId: unknown }) => String(r.studentId) === id);
     const attended = mine.filter((r: { status: string }) => ATTENDED.includes(r.status)).length;
     const subs = submissions.filter((x: { studentId: unknown }) => String(x.studentId) === id);
     // Excused absences do not count against a student.
     const excused = mine.filter((r: { status: string }) => r.status === "EXCUSED").length;
-    const counted = sessions.length - excused;
+    // Sessions held before the student joined are left out of their attendance.
+    const joined = new Date(s.enrollmentDate ?? s.createdAt ?? 0).getTime();
+    const held = sessions.filter((x: { startsAt: Date }) => new Date(x.startsAt).getTime() >= joined).length;
+    const counted = held - excused;
     const rate = counted > 0 ? attended / counted : null;
     const verified = byId.get(id)?.verified ?? 0;
     const reasons: string[] = [];
     if (rate !== null && rate < 0.6) reasons.push("attendance below 60%");
     if (overdue && verified === 0) reasons.push("no verified solutions after a deadline");
     return {
-      id, name: s.name, email: s.email, attended, late: mine.filter((r: { status: string }) => r.status === "LATE").length, sessionsHeld: sessions.length, attendanceRate: rate,
+      id, name: s.name, email: s.email, attended, late: mine.filter((r: { status: string }) => r.status === "LATE").length, sessionsHeld: held, attendanceRate: rate,
       verified, points: byId.get(id)?.points ?? 0,
       waiting: subs.filter((x: { status: string }) => WAITING.includes(x.status)).length,
       needsChanges: subs.filter((x: { status: string }) => x.status === "CHANGES_REQUESTED" || x.status === "REJECTED").length,

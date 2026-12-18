@@ -592,3 +592,244 @@ describe("pdf notes", () => {
     expect((await send("%PDF-1.4\n%real enough")).status).toBe(201);
   });
 });
+
+describe("email and password reset", () => {
+  const tokenIn = (text: string) => /token=([a-f0-9]{64})/.exec(text)![1];
+  it("emails a reset link without revealing which addresses exist", async () => {
+    const { outbox } = await import("@/lib/mail");
+    const { POST } = await import("@/app/api/auth/forgot/route");
+    outbox.length = 0;
+    expect((await call(POST as never, { body: { email: "nobody@test.dev" } })).status).toBe(200);
+    expect(outbox).toHaveLength(0);
+    expect((await call(POST as never, { body: { email: "New.Student@test.dev" } })).status).toBe(200);
+    expect(outbox).toHaveLength(1);
+    expect(outbox[0]).toMatchObject({ to: "new.student@test.dev", subject: "Reset your Cohortly password" });
+  });
+  it("sets the password once from the link and ends older sessions", async () => {
+    const { outbox } = await import("@/lib/mail");
+    const { POST } = await import("@/app/api/auth/reset/route");
+    const token = tokenIn(outbox[0].text);
+    expect((await call(POST as never, { body: { token: "0".repeat(64), password: "a-long-new-password" } })).status).toBe(400);
+    expect((await call(POST as never, { body: { token, password: "short" } })).status).toBe(400);
+    const done = await call(POST as never, { body: { token, password: "a-long-new-password" } });
+    expect(done.status).toBe(200);
+    expect(done.headers.get("set-cookie")).toContain("cohortly_session=");
+    expect((await call(POST as never, { body: { token, password: "another-long-password" } })).status).toBe(400);
+  });
+  it("invites new people by email and sends notifications there too, unless turned off", async () => {
+    const { outbox } = await import("@/lib/mail");
+    const { User } = await import("@/lib/models");
+    const people = await import("@/app/api/people/route");
+    const account = await import("@/app/api/account/route");
+    const { notify } = await import("@/lib/notify");
+    outbox.length = 0;
+    const made = await call(people.POST, { as: w.tokens.admin, body: { name: "Ivy Invited", email: "invited.person@test.dev", role: "STUDENT", cohortId: id(w.alpha) } });
+    expect(made.status).toBe(201);
+    expect(outbox[0]).toMatchObject({ to: "invited.person@test.dev" });
+    expect(outbox[0].text).toContain("welcome=1");
+    const stored = await User.findOne({ email: "invited.person@test.dev" }).select("+resetTokenHash");
+    expect(stored.resetTokenHash).toHaveLength(64);
+    expect(stored.resetTokenHash).not.toBe(tokenIn(outbox[0].text));
+    outbox.length = 0;
+    await notify([w.ids.sam, w.ids.lee], { type: "TEST", title: "Feedback is ready", link: "/submissions" });
+    expect(outbox.map(e => e.to).sort()).toEqual(["lee.student@test.dev", "sam.student@test.dev"]);
+    expect((await call(account.PATCH as never, { as: w.tokens.sam, method: "PATCH", body: { emailNotifications: false } })).status).toBe(200);
+    outbox.length = 0;
+    await notify([w.ids.sam, w.ids.lee], { type: "TEST", title: "Another" });
+    expect(outbox.map(e => e.to)).toEqual(["lee.student@test.dev"]);
+  });
+});
+
+describe("courses", () => {
+  it("gives an existing workspace a first course that holds what it already had", async () => {
+    const { Module, Cohort } = await import("@/lib/models");
+    const { GET } = await import("@/app/api/courses/route");
+    expect((await call(GET, { as: w.tokens.sam })).status).toBe(403);
+    const list = await call(GET, { as: w.tokens.teacher });
+    expect(list.data).toHaveLength(1);
+    expect(String((await Module.findById(w.mod._id).lean()).courseId)).toBe(list.data[0]._id);
+    expect(String((await Cohort.findById(w.alpha._id).lean()).courseId)).toBe(list.data[0]._id);
+    expect((await call(GET, { as: w.tokens.outsider })).data[0]._id).not.toBe(list.data[0]._id);
+  });
+  it("keeps each course's curriculum, rubric and practice pool apart", async () => {
+    const courses = await import("@/app/api/courses/route");
+    const course = await import("@/app/api/courses/[id]/route");
+    const modules = await import("@/app/api/modules/route");
+    const cohorts = await import("@/app/api/cohorts/[id]/route");
+    const assignments = await import("@/app/api/assignments/route");
+    const practice = await import("@/app/api/practice/route");
+    const daily = await import("@/app/api/daily/route");
+    const { eligibility } = await import("@/lib/services");
+    const { rubricFor } = await import("@/lib/courses");
+    const body = { name: "Web Development", rubric: ["Works as specified: 60", "Design: 40"], levelNames: ["Newcomer", "Markup Maker"] };
+    expect((await call(courses.POST, { as: w.tokens.teacher, body })).status).toBe(403);
+    expect((await call(courses.POST, { as: w.tokens.admin, body: { ...body, rubric: ["no marks here"] } })).status).toBe(400);
+    const web = await call(courses.POST, { as: w.tokens.admin, body });
+    expect(web.status).toBe(201);
+    expect(web.data.rubric).toMatchObject([{ key: "works-as-specified", label: "Works as specified", max: 60 }, { key: "design", max: 40 }]);
+    expect((await call(courses.POST, { as: w.tokens.admin, body })).status).toBe(409);
+    expect((await call(course.PATCH, { as: w.tokens.outsider, id: web.data._id, method: "PATCH", body: { name: "Hijacked" } })).status).toBe(404);
+
+    const html = await call(modules.POST, { as: w.tokens.admin, body: { courseId: web.data._id, name: "HTML and CSS", order: 1, minimumVerified: 1 } });
+    expect(html.status).toBe(201);
+    expect((await call(modules.POST, { as: w.tokens.admin, body: { courseId: id(w.alpha), name: "Nowhere", order: 2, minimumVerified: 1 } })).status).toBe(400);
+
+    // Beta moves to the web course: its students now see only that curriculum, rubric and practice pool.
+    expect((await call(cohorts.PATCH, { as: w.tokens.admin, id: id(w.beta), method: "PATCH", body: { courseId: web.data._id } })).status).toBe(200);
+    const beaModules = await eligibility(w.ids.bea, w.institutionId);
+    expect(beaModules.map((m: { name: string }) => m.name)).toEqual(["HTML and CSS"]);
+    expect((await eligibility(w.ids.lee, w.institutionId)).some((m: { name: string }) => m.name === "HTML and CSS")).toBe(false);
+    expect((await rubricFor(w.institutionId, w.beta._id)).map(c => c.label)).toEqual(["Works as specified", "Design"]);
+    expect((await rubricFor(w.institutionId, w.alpha._id)).some(c => c.label === "Design")).toBe(false);
+
+    // An assignment for a cohort must use a module from that cohort's course.
+    const work = { cohortId: id(w.beta), title: "Landing page", deadline: hours(72).toISOString(), problems: [{ title: "Build a landing page", difficulty: "EASY" }] };
+    expect((await call(assignments.POST, { as: w.tokens.admin, body: { ...work, moduleId: id(w.mod) } })).status).toBe(400);
+    expect((await call(assignments.POST, { as: w.tokens.admin, body: { ...work, moduleId: html.data._id } })).status).toBe(201);
+
+    await call(practice.POST, { as: w.tokens.admin, body: { courseId: web.data._id, title: "Center a div", difficulty: "EASY" } });
+    expect((await call(daily.GET, { as: w.tokens.bea })).data).toMatchObject({ title: "Center a div" });
+    expect((await call(daily.GET, { as: w.tokens.lee })).data).toBeNull();
+  });
+});
+
+describe("announcements", () => {
+  it("reaches the right cohort, and only staff who teach it can post", async () => {
+    const { outbox } = await import("@/lib/mail");
+    const { GET, POST } = await import("@/app/api/announcements/route");
+    const item = await import("@/app/api/announcements/[id]/route");
+    const body = { cohortId: id(w.alpha), title: "No class on Friday", body: "We resume on Monday.", pinned: true };
+    expect((await call(POST, { as: w.tokens.sam, body })).status).toBe(403);
+    expect((await call(POST, { as: w.tokens.betaTeacher, body })).status).toBe(403);
+    expect((await call(POST, { as: w.tokens.teacher, body: { ...body, cohortId: "" } })).status).toBe(403);
+    outbox.length = 0;
+    const posted = await call(POST, { as: w.tokens.teacher, body });
+    expect(posted.status).toBe(201);
+    expect(outbox.some(e => e.to === "lee.student@test.dev" && e.subject === "No class on Friday")).toBe(true);
+    expect(outbox.some(e => e.to === "bea.student@test.dev")).toBe(false);
+    await call(POST, { as: w.tokens.admin, body: { cohortId: "", title: "Campus closed", body: "Holiday tomorrow." } });
+    const titles = async (token: string) => (await call(GET, { as: token })).data.map((a: { title: string }) => a.title);
+    expect(await titles(w.tokens.lee)).toEqual(["No class on Friday", "Campus closed"]);
+    expect(await titles(w.tokens.bea)).toEqual(["Campus closed"]);
+    expect(await titles(w.tokens.outsider)).toEqual([]);
+    expect((await call(item.DELETE, { as: w.tokens.betaTeacher, id: posted.data._id })).status).toBe(403);
+    expect((await call(item.DELETE, { as: w.tokens.teacher, id: posted.data._id })).status).toBe(200);
+    expect(await titles(w.tokens.lee)).toEqual(["Campus closed"]);
+  });
+});
+
+describe("late joiners", () => {
+  it("does not hold earlier sessions and deadlines against a student who joined later", async () => {
+    const people = await import("@/app/api/people/[id]/route");
+    const { cohortInsights } = await import("@/lib/insights");
+    const { User } = await import("@/lib/models");
+    const before = (await cohortInsights(w.institutionId, id(w.alpha))).students.find(s => s.id === w.ids.lee)!;
+    expect(before.facts.dueProblems).toBeGreaterThan(0);
+    expect(before.facts.sessions.length).toBeGreaterThan(0);
+    expect((await call(people.PATCH, { as: w.tokens.admin, id: w.ids.lee, method: "PATCH", body: { enrollmentDate: new Date().toISOString() } })).status).toBe(200);
+    const after = (await cohortInsights(w.institutionId, id(w.alpha))).students.find(s => s.id === w.ids.lee)!;
+    expect(after.facts).toMatchObject({ dueProblems: 0, missedProblems: 0, sessions: [] });
+    expect(after.risk.level).toBe("ok");
+    // Moving a student to another cohort restarts the clock.
+    await User.updateOne({ _id: w.ids.sam }, { enrollmentDate: new Date("2020-01-01") });
+    await call(people.PATCH, { as: w.tokens.admin, id: w.ids.sam, method: "PATCH", body: { cohortId: id(w.beta) } });
+    expect(new Date((await User.findById(w.ids.sam).lean()).enrollmentDate).getTime()).toBeGreaterThan(Date.now() - 60_000);
+  });
+});
+
+describe("work that is not code", () => {
+  it("takes a project link or a written answer, and asks for the right thing", async () => {
+    const assignments = await import("@/app/api/assignments/route");
+    const submissions = await import("@/app/api/submissions/route");
+    const { Submission } = await import("@/lib/models");
+    const made = await call(assignments.POST, { as: w.tokens.teacher, body: { cohortId: id(w.alpha), moduleId: id(w.mod), title: "Mini project", deadline: hours(72).toISOString(), problems: [
+      { title: "Build a visualiser", difficulty: "MEDIUM", kind: "LINK" },
+      { title: "Explain two pointers", difficulty: "EASY", kind: "TEXT" },
+      { title: "Two Sum again", difficulty: "EASY" },
+    ] } });
+    expect(made.status).toBe(201);
+    const [link, text, code] = made.data.problems.map((p: { _id: string; kind: string }) => p);
+    expect([link.kind, text.kind, code.kind]).toEqual(["LINK", "TEXT", "CODE"]);
+    const send = (problemId: string, body: object) => call(submissions.POST, { as: w.tokens.lee, body: { assignmentId: made.data._id, problemId, ...body } });
+
+    expect((await send(link._id, { code: "this is not a link at all" })).status).toBe(400);
+    expect((await send(link._id, { link: "javascript:alert(1)" })).status).toBe(400);
+    const project = await send(link._id, { link: "https://github.com/lee/visualiser" });
+    expect(project.status).toBe(201);
+    const saved = await Submission.findById(project.data._id).lean();
+    expect(saved.language).toBeUndefined();
+    expect(saved.versions[0]).toMatchObject({ link: "https://github.com/lee/visualiser" });
+    expect(saved.versions[0].code).toBeUndefined();
+
+    expect((await send(text._id, { code: "short" })).status).toBe(400);
+    const answer = await send(text._id, { code: "Two pointers walk in from both ends of a sorted array." });
+    expect(answer.status).toBe(201);
+    expect((await Submission.findById(answer.data._id).lean()).similarityFlags).toHaveLength(0);
+
+    // Code problems still need a language and the code itself.
+    expect((await send(code._id, { code: "def solve(nums): return sorted(nums)" })).status).toBe(400);
+    expect((await send(code._id, { language: "PYTHON", link: "https://github.com/lee/x" })).status).toBe(400);
+    expect((await send(code._id, { language: "PYTHON", code: "def solve(nums): return sorted(nums)" })).status).toBe(201);
+  });
+});
+
+describe("quizzes", () => {
+  const questions = [
+    { text: "Lookup time in a hash map?", options: ["O(1)", "O(n)"], answer: 0, points: 1 },
+    { text: "Structure behind a priority queue?", options: ["Stack", "Heap", "Queue"], answer: 1, points: 3 },
+  ];
+  it("marks answers, including unanswered ones", async () => {
+    const { gradeQuiz, attemptDeadline } = await import("@/lib/quiz");
+    expect(gradeQuiz(questions, [0, 1])).toMatchObject({ score: 4, total: 4, correct: [true, true] });
+    expect(gradeQuiz(questions, [1, -1])).toMatchObject({ score: 0, correct: [false, false] });
+    expect(gradeQuiz(questions, [0])).toMatchObject({ score: 1 });
+    const started = new Date("2027-01-01T10:00:00Z");
+    expect(attemptDeadline({}, started)).toBeNull();
+    expect(attemptDeadline({ timeLimitMinutes: 10 }, started)?.toISOString()).toBe("2027-01-01T10:10:00.000Z");
+    // A quiz that closes sooner than the timer cuts the attempt short.
+    expect(attemptDeadline({ timeLimitMinutes: 10, closesAt: new Date("2027-01-01T10:04:00Z") }, started)?.toISOString()).toBe("2027-01-01T10:04:00.000Z");
+  });
+  it("runs a quiz from draft to marked attempt without leaking answers", async () => {
+    const quizzes = await import("@/app/api/quizzes/route");
+    const quiz = await import("@/app/api/quizzes/[id]/route");
+    const start = await import("@/app/api/quizzes/[id]/start/route");
+    const submit = await import("@/app/api/quizzes/[id]/submit/route");
+    const { QuizAttempt } = await import("@/lib/models");
+    const body = { cohortId: id(w.alpha), title: "Hashing check", timeLimitMinutes: 10, questions };
+    expect((await call(quizzes.POST, { as: w.tokens.lee, body })).status).toBe(403);
+    expect((await call(quizzes.POST, { as: w.tokens.betaTeacher, body })).status).toBe(403);
+    expect((await call(quizzes.POST, { as: w.tokens.teacher, body: { ...body, questions: [{ text: "Broken?", options: ["a", "b"], answer: 4 }] } })).status).toBe(400);
+    const made = await call(quizzes.POST, { as: w.tokens.teacher, body });
+    expect(made.status).toBe(201);
+    const quizId = made.data._id;
+
+    // Drafts cannot be taken; other cohorts never can.
+    expect((await call(start.POST, { as: w.tokens.lee, id: quizId })).status).toBe(404);
+    expect((await call(quiz.PATCH, { as: w.tokens.betaTeacher, id: quizId, method: "PATCH", body: { status: "PUBLISHED" } })).status).toBe(403);
+    expect((await call(quiz.PATCH, { as: w.tokens.teacher, id: quizId, method: "PATCH", body: { status: "PUBLISHED" } })).status).toBe(200);
+    expect((await call(start.POST, { as: w.tokens.bea, id: quizId })).status).toBe(404);
+    expect((await call(submit.POST, { as: w.tokens.lee, id: quizId, body: { answers: [0, 1] } })).status).toBe(409);
+
+    const paper = await call(start.POST, { as: w.tokens.lee, id: quizId });
+    expect(paper.status).toBe(200);
+    expect(paper.data.questions).toHaveLength(2);
+    expect(JSON.stringify(paper.data)).not.toContain("answer");
+    expect(new Date(paper.data.deadline).getTime() - new Date(paper.data.startedAt).getTime()).toBe(600_000);
+    // Starting again resumes the same attempt rather than resetting the clock.
+    expect((await call(start.POST, { as: w.tokens.lee, id: quizId })).data.startedAt).toBe(paper.data.startedAt);
+
+    const result = await call(submit.POST, { as: w.tokens.lee, id: quizId, body: { answers: [0, 0] } });
+    expect(result.data).toMatchObject({ score: 1, total: 4, overtime: false });
+    expect((await call(submit.POST, { as: w.tokens.lee, id: quizId, body: { answers: [0, 1] } })).status).toBe(409);
+    expect((await call(start.POST, { as: w.tokens.lee, id: quizId })).status).toBe(409);
+
+    // Answers handed in long after the timer ran out are not counted.
+    const second = await call(quizzes.POST, { as: w.tokens.teacher, body: { ...body, title: "Timed out" } });
+    await call(quiz.PATCH, { as: w.tokens.teacher, id: second.data._id, method: "PATCH", body: { status: "PUBLISHED" } });
+    expect((await call(start.POST, { as: w.tokens.lee, id: second.data._id })).status).toBe(200);
+    await QuizAttempt.updateOne({ quizId: second.data._id, studentId: w.ids.lee }, { startedAt: hours(-1) });
+    expect((await call(submit.POST, { as: w.tokens.lee, id: second.data._id, body: { answers: [0, 1] } })).data).toMatchObject({ score: 0, total: 4, overtime: true });
+    expect((await call(quiz.DELETE, { as: w.tokens.teacher, id: quizId, method: "DELETE" })).status).toBe(200);
+    expect(await QuizAttempt.countDocuments({ quizId })).toBe(0);
+  });
+});

@@ -7,6 +7,10 @@ import { ArrowRight, CalendarCheck, CircleCheck, ClipboardCheck, ListChecks, Mes
 import { PageHeader } from "@/components/page-header";
 import { LocalTime } from "@/components/date-time-input";
 import { nextSteps, type Step } from "@/lib/next-steps";
+import { Announcements } from "@/components/announcements";
+import { announcementsFor } from "@/lib/announce";
+import { staffCohortIds } from "@/lib/services";
+import { Cohort } from "@/lib/models";
 import { DailyCard } from "@/components/daily-card";
 import { Celebrate } from "@/components/celebrate";
 import { dailyProblem } from "@/lib/fun";
@@ -51,6 +55,9 @@ export default async function Dashboard() {
   const steps = await nextSteps(user);
   const [daily, progress] = await Promise.all([dailyProblem(user), student ? studentProgress(user.institutionId, user.id) : null]);
   const level = progress?.summary.level;
+  const announcements = await announcementsFor(user);
+  const allowed = student ? [] : await staffCohortIds(user);
+  const staffCohorts: { _id: unknown; name: string }[] = student ? [] : await Cohort.find({ institutionId: user.institutionId, ...(allowed ? { _id: { $in: allowed } } : {}) }).select("name").sort({ name: 1 }).lean();
   const [learner, staff, modules] = await Promise.all([
     student ? studentDashboard(user) : null,
     student ? null : staffDashboard(user),
@@ -95,6 +102,7 @@ export default async function Dashboard() {
           </Link>
         </>
       )}
+      <Announcements items={announcements} viewer={{ id: user.id, role: user.role }} cohorts={staffCohorts} />
       <h2 className="section-title" style={{ marginTop: 6 }}>At a glance</h2>
       <section className="grid metrics">
         {learner ? (

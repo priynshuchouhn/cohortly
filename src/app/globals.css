@@ -495,3 +495,59 @@ button.line-no:hover, button.line-no:focus-visible { color: #fff; background: va
 .pdf summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--primary); padding: 6px 0; width: fit-content; }
 .pdf iframe { display: block; width: 100%; height: min(78vh, 760px); margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
 .pdf p { margin: 8px 0 0; }
+
+.course-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 14px; }
+.course-bar .actions { display: flex; gap: 16px; }
+
+.announcements { margin-bottom: 16px; }
+.announcements h2 { display: inline-flex; align-items: center; gap: 8px; }
+.announcements h2 svg { width: 18px; height: 18px; color: var(--primary); }
+.announcements article { padding: 12px 0; border-top: 1px solid var(--line); }
+.announcements article:first-of-type { border-top: 0; padding-top: 0; }
+.announcements article:last-child { padding-bottom: 0; }
+.announcements h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 15px; }
+.announcements h3 svg { width: 14px; height: 14px; color: #b45309; }
+.announcements .prose { margin: 0 0 6px; white-space: pre-line; }
+
+.work-link { display: grid; gap: 4px; margin: 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2, #f8fafc); overflow-wrap: anywhere; }
+.prose.answer { white-space: pre-wrap; margin: 0; }
+
+/* Assignment problems now carry a fifth control: what students hand in. */
+.rows .row { grid-template-columns: minmax(0, 1fr) 100px 140px 24px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.rows .row > input:first-child { grid-column: 1 / -1; }
+@media (max-width: 480px) { .rows .row { grid-template-columns: 1fr 1fr 24px; } .rows .row > input[type="url"] { grid-column: 1 / -1; } }
+
+/* Quizzes */
+.quiz-builder .question { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.quiz-builder .question-head { display: flex; align-items: center; gap: 12px; font-size: 14px; }
+.quiz-builder .question-head b { flex: 1; }
+.quiz-builder .question-head label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.quiz-builder .question-head input { width: 68px; }
+.quiz-builder .option { display: grid; grid-template-columns: 22px 1fr; align-items: center; gap: 8px; }
+.quiz-builder .option input[type="radio"] { width: 18px; height: 18px; padding: 0; accent-color: var(--primary); }
+.quiz-start { max-width: 640px; display: grid; gap: 10px; justify-items: start; }
+.quiz-start p { margin: 0; }
+.quiz { display: grid; gap: 14px; max-width: 760px; }
+.quiz > .button { justify-self: start; }
+.quiz-bar { position: sticky; top: 8px; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; background: #fff; border: 1px solid var(--line); border-radius: 10px; font-size: 14px; font-weight: 600; box-shadow: 0 2px 8px rgb(15 23 42 / 6%); }
+.quiz-bar .timer { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.quiz-bar .timer svg { width: 16px; height: 16px; }
+.quiz-bar.low .timer { color: #b91c1c; }
+.quiz-question { margin: 0; min-width: 0; display: grid; gap: 8px; }
+.quiz-question legend { float: left; width: 100%; padding: 0; font-weight: 600; font-size: 14px; color: var(--muted); }
+.quiz-question .prose { margin: 0 0 4px; clear: both; font-size: 16px; color: var(--ink); white-space: pre-line; }
+.choice { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.choice:hover { border-color: var(--primary); }
+.choice.picked { border-color: var(--primary); background: #f0fdfa; }
+.choice input { margin-top: 3px; width: 18px; height: 18px; accent-color: var(--primary); flex: none; }
+.choice.right { border-color: #15803d; background: #f0fdf4; }
+.choice.wrong { border-color: #b91c1c; background: #fef2f2; }
+.choice .mark { margin-left: auto; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.choice.right .mark { color: #15803d; }
+.choice.wrong .mark { color: #b91c1c; }
+.choice.static { cursor: default; }
+.choice.static:hover { border-color: var(--line); }
+.choice.static.right:hover { border-color: #15803d; }
+.choice.static.wrong:hover { border-color: #b91c1c; }
+.score-card { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; max-width: 760px; }
+.score-card strong { font-size: 30px; line-height: 1.1; }

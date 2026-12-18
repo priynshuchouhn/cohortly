@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { format } from "date-fns";
+import { listCourses } from "@/lib/courses";
 import { PageHeader } from "@/components/page-header";
 import { Modal } from "@/components/modal";
 import { ApiForm } from "@/components/api-form";
@@ -32,7 +33,7 @@ export default async function Assignments() {
   const institution = { institutionId: me.institutionId };
   const [cohortOptions, moduleOptions]: [Option[], Option[]] = student ? [[], []] : await Promise.all([
     Cohort.find(cohortIds ? { ...institution, _id: { $in: cohortIds } } : institution).select("name").sort({ name: 1 }).lean(),
-    Module.find(institution).select("name").sort({ order: 1 }).lean(),
+    listCourses(me.institutionId).then(async courses => (await Module.find(institution).select("name courseId").sort({ courseId: 1, order: 1 }).lean()).map((m: { _id: unknown; name: string; courseId?: unknown }) => ({ _id: m._id, name: courses.length > 1 ? `${m.name} (${courses.find(c => String(c._id) === String(m.courseId))?.name ?? "course"})` : m.name }))),
   ]);
   const [assignments, submissions, modules] = await Promise.all([
     Assignment.find(query).populate("moduleId", "name").populate("cohortId", "name").sort({ deadline: 1 }).lean() as Promise<Row[]>,

@@ -10,9 +10,10 @@ import { LocalTime } from "@/components/date-time-input";
 import { StatusPill } from "@/components/status-pill";
 import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
-import { Assignment, Module, Session, Submission, Upload } from "@/lib/models";
+import { Assignment, Module, Session, Submission, Upload, Quiz } from "@/lib/models";
 import { eligibility, staffCohortIds, submissionWindow } from "@/lib/services";
 import { getSettings } from "@/lib/settings";
+import { courseFor } from "@/lib/courses";
 import { objectId } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -36,6 +37,8 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
   const mod = await Module.findOne({ _id: id, institutionId: me.institutionId }).lean();
   // Drafts are for staff to prepare; students do not see them.
   if (!mod || (student && mod.status === "DRAFT")) notFound();
+  if (student && String(mod.courseId) !== String((await courseFor(me.institutionId, me.cohortId))._id)) notFound();
+  const quizzes: { _id: unknown; title: string; status: string; timeLimitMinutes?: number; questions: unknown[] }[] = await Quiz.find({ institutionId: me.institutionId, moduleId: mod._id, ...(student ? { cohortId: me.cohortId ?? null, status: "PUBLISHED" } : {}) }).select("title status timeLimitMinutes questions._id").sort({ createdAt: 1 }).lean();
 
   const state = student ? (await eligibility(me.id, me.institutionId)).find((m: { _id: unknown }) => String(m._id) === id) : null;
   const locked = student && state?.unlocked === false;
@@ -162,6 +165,17 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
             {!student && sessions.length > 0 && <p className="metric-note" style={{ margin: "12px 0 0" }}>Notes for one class? Open the session and add them under Resources: {sessions.map((s, i) => <span key={String(s._id)}>{i > 0 && ", "}<Link className="link" href={`/sessions/${s._id}`}>{s.title}</Link></span>)}.</p>}
           </section>
 
+          {quizzes.length > 0 && (
+            <section className="panel">
+              <div className="panel-head"><h2>Quizzes</h2>{!student && <Link className="link" href="/quizzes">Manage quizzes</Link>}</div>
+              {quizzes.map(q => (
+                <p key={String(q._id)} style={{ display: "flex", justifyContent: "space-between", gap: 12, margin: "8px 0" }}>
+                  <Link className="link" href={`/quizzes/${q._id}`}>{q.title}</Link>
+                  <span className="metric-note">{q.questions.length} {q.questions.length === 1 ? "question" : "questions"}{q.timeLimitMinutes ? ` · ${q.timeLimitMinutes} min` : ""}{!student && q.status === "DRAFT" ? " · draft" : ""}</span>
+                </p>
+              ))}
+            </section>
+          )}
           <section className="panel">
             <div className="panel-head">
               <h2>Assignments</h2>

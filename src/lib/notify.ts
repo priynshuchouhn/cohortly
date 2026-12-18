@@ -12,6 +12,12 @@ export async function notify(userIds: unknown[], message: Message) {
     await Notification.insertMany(ids.map(userId => ({ userId, ...message })));
     const { sendPush } = await import("./push");
     await sendPush(ids, { title: message.title, body: message.message, url: message.link });
+    // The same message by email, for people who have not turned email off in Settings.
+    const { sendEmail, appUrl, mailConfigured } = await import("./mail");
+    if (mailConfigured() || process.env.NODE_ENV === "test") {
+      const people = await User.find({ _id: { $in: ids }, status: "ACTIVE", emailNotifications: { $ne: false } }).select("email").lean();
+      await Promise.all(people.map((p: { email: string }) => sendEmail({ to: p.email, subject: message.title, text: `${message.message ?? message.title}${message.link ? `\n\nOpen it: ${appUrl()}${message.link}` : ""}\n\nYou can turn these emails off in Settings.` })));
+    }
   } catch (error) {
     console.error("Could not write notifications", error);
   }

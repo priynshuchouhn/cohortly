@@ -3,11 +3,12 @@ import { notFound, redirect } from "next/navigation";
 import { format } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { ApiForm } from "@/components/api-form";
-import { SolutionFields } from "@/components/solution-fields";
+import { SolutionFields, type ProblemKind } from "@/components/solution-fields";
 import { ActionButton } from "@/components/action-button";
 import { CodeReview } from "@/components/code-review";
 import { Celebrate } from "@/components/celebrate";
 import { getSettings } from "@/lib/settings";
+import { rubricFor } from "@/lib/courses";
 import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { PeerReview, Submission, User } from "@/lib/models";
@@ -19,7 +20,7 @@ import { StatusPill } from "@/components/status-pill";
 export const dynamic = "force-dynamic";
 
 type Evaluation = { marks?: number; rubric?: { key: string; label: string; score: number; max: number }[]; comments?: string; evaluatedAt?: Date; evaluatorId?: { name?: string } };
-type Version = { _id: unknown; code?: string; explanation?: string; leetcodeUrl?: string; audioUrl?: string; submittedAt: Date; evaluation?: Evaluation; comments?: { _id: unknown; line: number; text: string; authorId?: { name?: string } }[] };
+type Version = { _id: unknown; link?: string; code?: string; explanation?: string; leetcodeUrl?: string; audioUrl?: string; submittedAt: Date; evaluation?: Evaluation; comments?: { _id: unknown; line: number; text: string; authorId?: { name?: string } }[] };
 type Review = { _id: unknown; status: string; rating?: number; comments?: string; reviewerId?: { _id: unknown; name?: string } };
 
 const stamp = (d: Date) => format(new Date(d), "d MMM yyyy, h:mm a");
@@ -61,11 +62,13 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
   const author = student || reviewing ? null : await User.findById(item.studentId._id).select("leetcodeUsername leetcode").lean();
 
   const problem = item.assignmentId?.problems?.find((p: { _id: unknown }) => String(p._id) === String(item.problemId));
+  const kind: ProblemKind = problem?.kind ?? "CODE";
   // Reviewers see only the latest version; history and instructor feedback stay with the author.
   const versions: Version[] = reviewing ? item.versions.slice(-1) : [...item.versions].reverse();
   const total: number = item.versions.length;
   const status: string = item.status;
   const settings = await getSettings(me.institutionId);
+  const rubric = await rubricFor(me.institutionId, item.cohortId);
   const window = submissionWindow(item.assignmentId ?? {}, String(item.studentId._id), settings.lateSubmissionDays);
   const deadlinePassed = !window.open;
   const evaluated = ["APPROVED", "CHANGES_REQUESTED", "REJECTED"].includes(status);
@@ -91,9 +94,11 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
                 <h2>Attempt {total - i}{i === 0 && total > 1 ? " (latest)" : ""}</h2>
                 <span className="metric-note">{stamp(v.submittedAt)}</span>
               </div>
-              <CodeReview submissionId={id} versionId={String(v._id)} code={v.code ?? ""} canComment={!student && !reviewing}
-                comments={reviewing ? [] : (v.comments ?? []).map(c => ({ id: String(c._id), line: c.line, text: c.text, author: c.authorId?.name ?? "Reviewer" }))} />
-              {!student && !reviewing && i === 0 && <p className="metric-note" style={{ margin: "8px 0 0" }}>Click a line number to comment on that line.</p>}
+              {kind === "LINK" && <p className="work-link"><a className="link" href={v.link} target="_blank" rel="noreferrer">{v.link}</a><span className="metric-note">Opens in a new tab.</span></p>}
+              {kind === "TEXT" && <p className="prose answer">{v.code}</p>}
+              {kind === "CODE" && <CodeReview submissionId={id} versionId={String(v._id)} code={v.code ?? ""} canComment={!student && !reviewing}
+                comments={reviewing ? [] : (v.comments ?? []).map(c => ({ id: String(c._id), line: c.line, text: c.text, author: c.authorId?.name ?? "Reviewer" }))} />}
+              {kind === "CODE" && !student && !reviewing && i === 0 && <p className="metric-note" style={{ margin: "8px 0 0" }}>Click a line number to comment on that line.</p>}
               {v.explanation && <p className="prose">{v.explanation}</p>}
               {v.audioUrl && !reviewing && <p><audio className="player" controls preload="none" src={v.audioUrl} aria-label="Spoken explanation" /></p>}
               {v.leetcodeUrl && <p><a className="link" href={v.leetcodeUrl} target="_blank" rel="noreferrer">LeetCode submission</a></p>}
@@ -126,7 +131,7 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
               <h2>Status</h2>
               <StatusPill status={status} />
             </div>
-            <p className="meta">{item.late && <span className="pill amber">late{settings.latePenaltyPercent ? ` · ${settings.latePenaltyPercent}% fewer points` : ""}</span>}<span>{item.language}</span><span>{versions.length} {versions.length === 1 ? "version" : "versions"}</span>{problem?.difficulty && <span>{problem.difficulty.toLowerCase()}</span>}</p>
+            <p className="meta">{item.late && <span className="pill amber">late{settings.latePenaltyPercent ? ` · ${settings.latePenaltyPercent}% fewer points` : ""}</span>}<span>{kind === "CODE" ? item.language : kind === "LINK" ? "project link" : "written answer"}</span><span>{versions.length} {versions.length === 1 ? "version" : "versions"}</span>{problem?.difficulty && <span>{problem.difficulty.toLowerCase()}</span>}</p>
             {item.evaluation?.evaluatedAt ? <Feedback evaluation={item.evaluation} heading="Reviewer feedback" /> : <p className="prose" style={{ marginTop: 0 }}>{status === "AWAITING_PEER_REVIEW" ? "Waiting for a classmate's review." : "Waiting for a reviewer."}</p>}
             {onLeetcode !== null && (
               <p className="prose">
@@ -181,7 +186,7 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
                 </label>
                 <fieldset className="rows">
                   <legend>Rubric</legend>
-                  {settings.rubric.map(c => (
+                  {rubric.map(c => (
                     <label className="rubric-row" key={c.key}>{c.label}<span><input name={`rubric.${c.key}`} type="number" min={0} max={c.max} step={1} required aria-label={`${c.label}, out of ${c.max}`} /> / {c.max}</span></label>
                   ))}
                   <p className="metric-note" style={{ margin: 0 }}>The mark out of 100 is worked out from these scores.</p>
@@ -204,7 +209,7 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
               <div className="panel-head"><h2>Submit a new version</h2></div>
               {window.late && <p className="error" style={{ margin: "0 0 12px" }}>The deadline has passed. A new version will be marked late{settings.latePenaltyPercent ? ` and earn ${settings.latePenaltyPercent}% fewer points` : ""}.</p>}
               <ApiForm action="/api/submissions" submitLabel="Submit new version" success="New version submitted for review">
-                <SolutionFields assignmentId={String(item.assignmentId._id)} problemId={String(item.problemId)} language={item.language} audioRequired={item.assignmentId.audioRequired} />
+                <SolutionFields assignmentId={String(item.assignmentId._id)} problemId={String(item.problemId)} language={item.language} audioRequired={item.assignmentId.audioRequired} kind={kind} />
               </ApiForm>
             </section>
           )}

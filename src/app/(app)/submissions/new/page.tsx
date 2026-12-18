@@ -37,8 +37,8 @@ export default async function NewSubmission({ searchParams }: { searchParams: Pr
         {window.late && <p className="error" style={{ margin: "0 0 16px" }}>The deadline has passed. This will be marked late{settings.latePenaltyPercent ? ` and earn ${settings.latePenaltyPercent}% fewer points` : ""}.</p>}
         {assignment.instructions && <p className="prose" style={{ marginTop: 0, marginBottom: 16 }}>{assignment.instructions}</p>}
         {problem.url && <p style={{ marginTop: 0 }}><a className="link" href={problem.url} target="_blank" rel="noreferrer">Open the problem statement</a></p>}
-        <ApiForm action="/api/submissions" submitLabel="Submit for review" success="Solution submitted for review" redirectTo="/submissions">
-          <SolutionFields assignmentId={assignmentId!} problemId={problemId!} audioRequired={assignment.audioRequired} />
+        <ApiForm action="/api/submissions" submitLabel="Submit for review" success="Submitted for review" redirectTo="/submissions">
+          <SolutionFields assignmentId={assignmentId!} problemId={problemId!} audioRequired={assignment.audioRequired} kind={problem.kind ?? "CODE"} />
         </ApiForm>
         <p style={{ marginBottom: 0 }}><Link className="link" href="/assignments">Back to assignments</Link></p>
       </div>

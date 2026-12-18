@@ -8,6 +8,8 @@ import { audit } from "./audit";
 import { criterionKey, getSettings } from "./settings";
 import { hashPassword, requireCohort, staffCohortIds, temporaryPassword } from "./services";
 import { youtubeId } from "./validation";
+import { sendInvite } from "./mail";
+import { courseFor, requireCourse } from "./courses";
 import type {
   materialSchema, assignmentPatchSchema, assignmentSchema, cohortPatchSchema, manualAttendanceSchema, modulePatchSchema, moduleSchema,
   extensionSchema, personPatchSchema, resourceSchema, sessionPatchSchema, sessionSchema, settingsSchema,
@@ -28,13 +30,15 @@ export async function requireCohortAccess(user: SessionUser, cohortId: unknown) 
 
 export async function createModule(user: SessionUser, input: z.infer<typeof moduleSchema>) {
   await connectDb();
-  const item = await Module.create({ ...input, institutionId: user.institutionId });
+  const course = await requireCourse(user.institutionId, input.courseId);
+  const item = await Module.create({ ...input, courseId: course._id, institutionId: user.institutionId });
   await audit(user, { action: "module.create", targetType: "Module", targetId: item._id, summary: `Added module "${input.name}"` });
   return item;
 }
 
 export async function updateModule(user: SessionUser, id: string, input: z.infer<typeof modulePatchSchema>) {
   await connectDb();
+  if (input.courseId) await requireCourse(user.institutionId, input.courseId);
   const item = await Module.findOneAndUpdate({ _id: id, institutionId: user.institutionId }, input, AFTER);
   if (!item) throw notFound("Module");
   await audit(user, { action: "module.update", targetType: "Module", targetId: item._id, summary: `Edited module "${item.name}" (${Object.keys(input).join(", ")})` });
@@ -95,12 +99,14 @@ type ProblemInput = z.infer<typeof assignmentSchema>["problems"][number];
 async function withPoints(institutionId: string, problems: ProblemInput[]) {
   const { points } = await getSettings(institutionId);
   const defaults = { EASY: points.easy, MEDIUM: points.medium, HARD: points.hard };
-  return problems.map(p => ({ title: p.title, url: p.url || undefined, difficulty: p.difficulty, points: p.points ?? defaults[p.difficulty] }));
+  return problems.map(p => ({ title: p.title, url: p.url || undefined, difficulty: p.difficulty, kind: p.kind ?? "CODE", points: p.points ?? defaults[p.difficulty] }));
 }
 
 export async function createAssignment(user: SessionUser, input: z.infer<typeof assignmentSchema>) {
   await requireCohortAccess(user, input.cohortId);
-  if (!(await Module.exists({ _id: input.moduleId, institutionId: user.institutionId }))) throw new HttpError(400, "That module does not exist in your institution");
+  // An assignment's module has to come from the course its cohort is studying.
+  const course = await courseFor(user.institutionId, input.cohortId);
+  if (!(await Module.exists({ _id: input.moduleId, institutionId: user.institutionId, courseId: course._id }))) throw new HttpError(400, `Pick a module from this cohort's course, ${course.name}`);
   const item = await Assignment.create({ ...input, institutionId: user.institutionId, problems: await withPoints(user.institutionId, input.problems) });
   await notifyCohortStudents(user.institutionId, input.cohortId, { type: "ASSIGNMENT", title: `New assignment: ${input.title}`, message: `${input.problems.length} problems to solve.`, link: `/assignments/${item._id}` });
   await audit(user, { action: "assignment.create", targetType: "Assignment", targetId: item._id, summary: `Set assignment "${input.title}"` });
@@ -152,8 +158,11 @@ export async function updatePerson(admin: SessionUser, id: string, input: z.infe
   if (input.leetcodeUsername !== undefined) person.leetcodeUsername = input.leetcodeUsername ?? undefined;
   if (input.cohortId !== undefined) {
     if (input.cohortId) await requireCohort(admin.institutionId, input.cohortId);
+    // Moving to another cohort starts a fresh record there: earlier sessions and deadlines are not held against them.
+    if (String(person.cohortId ?? "") !== String(input.cohortId ?? "") && person.role === "STUDENT") person.enrollmentDate = new Date();
     person.cohortId = input.cohortId ?? undefined;
   }
+  if (input.enrollmentDate !== undefined) person.enrollmentDate = input.enrollmentDate;
   let password: string | undefined;
   if (input.resetPassword) {
     password = temporaryPassword();
@@ -181,6 +190,7 @@ export async function updateCohort(admin: SessionUser, id: string, input: z.infe
     if (valid !== new Set(input.instructorIds).size) throw new HttpError(400, "Every instructor must belong to your institution");
     cohort.instructorIds = input.instructorIds;
   }
+  if (input.courseId) cohort.courseId = (await requireCourse(admin.institutionId, input.courseId))._id;
   for (const key of ["name", "code", "startDate", "endDate", "status"] as const) if (input[key] !== undefined) cohort.set(key, input[key]);
   if (cohort.startDate && cohort.endDate && cohort.endDate <= cohort.startDate) throw new HttpError(400, "End date must follow start date");
   await cohort.save();
@@ -377,14 +387,16 @@ export async function importPeople(admin: SessionUser, rows: Record<string, stri
 
   if (commit) {
     const valid = results.filter(r => r.data);
+    const institutionName = (await getSettings(admin.institutionId)).name;
     // Imported accounts get long random passwords, so a lower hashing cost is safe and keeps large imports quick.
     const bcrypt = (await import("bcryptjs")).default;
     for (const r of valid) {
       r.temporaryPassword = temporaryPassword();
-      await User.create({
+      const created = await User.create({
         name: r.data!.name, email: r.email, role: r.data!.role, cohortId: r.cohortId, leetcodeUsername: r.data!.leetcodeUsername, institutionId: admin.institutionId,
         passwordHash: await bcrypt.hash(r.temporaryPassword, 10), mustChangePassword: true, status: "ACTIVE", enrollmentDate: r.data!.role === "STUDENT" ? new Date() : undefined,
       });
+      await sendInvite(created, institutionName);
     }
     if (valid.length) await audit(admin, { action: "person.import", targetType: "User", summary: `Imported ${valid.length} people from a file` });
   }

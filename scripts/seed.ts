@@ -8,13 +8,16 @@ dotenv.config({ path: ".env" });
 
 async function seed(){
 const { connectDb } = await import("../src/lib/db");
-const { Absence, Assignment, Attendance, Audit, Cohort, DailySolve, Institution, Module, Notification, Post, Practice, Reminder, Session, Submission, User } = await import("../src/lib/models");
+const { Absence, Announcement, Assignment, Quiz, QuizAttempt, Attendance, Audit, Cohort, Course, DailySolve, Institution, Module, Notification, Post, Practice, Reminder, Session, Submission, User } = await import("../src/lib/models");
 await connectDb();
 // Remove the previous demo institution and everything that belonged to it, so repeated seeding leaves no orphans.
+// Module positions are unique per course now; remove the older institution-wide rule if this database still has it.
+await Module.collection.dropIndex("institutionId_1_order_1").catch(()=>undefined);
+await Module.syncIndexes().catch(()=>undefined);
 await Promise.all([Institution.deleteMany({slug:"northstar-demo"}),User.deleteMany({email:/@cohortly\.dev$/})]);
 const live=await Institution.distinct("_id");
 const orphaned={institutionId:{$nin:live}};
-await Promise.all([Cohort,Module,Session,Assignment,Submission,User,Audit,Post,Absence,Practice,DailySolve].map(m=>m.deleteMany(orphaned)));
+await Promise.all([Quiz,QuizAttempt,Announcement,Cohort,Course,Module,Session,Assignment,Submission,User,Audit,Post,Absence,Practice,DailySolve].map(m=>m.deleteMany(orphaned)));
 await Reminder.deleteMany({});
 await Attendance.deleteMany({sessionId:{$nin:await Session.distinct("_id")}});
 await Notification.deleteMany({userId:{$nin:await User.distinct("_id")}});
@@ -23,9 +26,12 @@ const institution=await Institution.create({name:"Northstar Institute of Technol
 const passwordHash=await bcrypt.hash("Cohortly@123",12);
 await User.create({name:"Maya Rao",email:"admin@cohortly.dev",passwordHash,role:"ADMIN",institutionId:institution._id,status:"ACTIVE"});
 const instructor=await User.create({name:"Arjun Mehta",email:"instructor@cohortly.dev",passwordHash,role:"INSTRUCTOR",institutionId:institution._id,status:"ACTIVE"});
-const cohort=await Cohort.create({name:"DSA Spring 2027",code:"DSA27",institutionId:institution._id,startDate:new Date("2027-01-04"),endDate:new Date("2027-05-28"),status:"ACTIVE",instructorIds:[instructor._id]});
+const dsa=await Course.create({institutionId:institution._id,name:"Data Structures and Algorithms",description:"Core patterns for coding interviews."});
+const web=await Course.create({institutionId:institution._id,name:"Web Development with React",description:"An example second course with its own rubric and levels.",rubric:[{key:"works-as-specified",label:"Works as specified",max:50},{key:"code-quality",label:"Code quality",max:30},{key:"design",label:"Design",max:20}],levelNames:["Newcomer","Markup Maker","Component Crafter","State Tamer","Hook Handler"]});
+await Module.create({institutionId:institution._id,courseId:web._id,name:"HTML, CSS and layout",description:"Structure and style pages that work on any screen.",objectives:["Semantic HTML","Flexbox and grid"],order:1,minimumVerified:1});
+const cohort=await Cohort.create({courseId:dsa._id,name:"DSA Spring 2027",code:"DSA27",institutionId:institution._id,startDate:new Date("2027-01-04"),endDate:new Date("2027-05-28"),status:"ACTIVE",instructorIds:[instructor._id]});
 instructor.cohortId=cohort._id;await instructor.save();
-const students=await User.create([{name:"Kavya Sharma",email:"student@cohortly.dev",passwordHash,role:"STUDENT",institutionId:institution._id,cohortId:cohort._id,status:"ACTIVE",leetcodeUsername:"kavya_codes",enrollmentDate:new Date()},{name:"Rohan Das",email:"rohan@cohortly.dev",passwordHash,role:"STUDENT",institutionId:institution._id,cohortId:cohort._id,status:"ACTIVE",leetcodeUsername:"rohan_dsa",enrollmentDate:new Date()},{name:"Meera Iyer",email:"meera@cohortly.dev",passwordHash,role:"STUDENT",institutionId:institution._id,cohortId:cohort._id,status:"ACTIVE",enrollmentDate:new Date()}]);
+const students=await User.create([{name:"Kavya Sharma",email:"student@cohortly.dev",passwordHash,role:"STUDENT",institutionId:institution._id,cohortId:cohort._id,status:"ACTIVE",leetcodeUsername:"kavya_codes",enrollmentDate:new Date(Date.now()-30*86400000)},{name:"Rohan Das",email:"rohan@cohortly.dev",passwordHash,role:"STUDENT",institutionId:institution._id,cohortId:cohort._id,status:"ACTIVE",leetcodeUsername:"rohan_dsa",enrollmentDate:new Date(Date.now()-30*86400000)},{name:"Meera Iyer",email:"meera@cohortly.dev",passwordHash,role:"STUDENT",institutionId:institution._id,cohortId:cohort._id,status:"ACTIVE",enrollmentDate:new Date(Date.now()-30*86400000)}]);
 const modules=await Module.create([{institutionId:institution._id,name:"Arrays & Hashing",description:"Build fast lookup strategies and reason about contiguous data.",objectives:["Frequency maps","Prefix sums"],order:1,minimumVerified:2},{institutionId:institution._id,name:"Two Pointers",description:"Replace nested scans with coordinated pointer movement.",objectives:["Invariant design","Sorted input"],order:2,minimumVerified:2},{institutionId:institution._id,name:"Sliding Window",description:"Model evolving contiguous ranges efficiently.",objectives:["Fixed windows","Dynamic windows"],order:3,minimumVerified:3},{institutionId:institution._id,name:"Binary Search",description:"Search monotonic spaces and reason about boundaries.",order:4,minimumVerified:3},{institutionId:institution._id,name:"Trees",description:"Traverse, transform, and reason about hierarchical structures.",order:5,minimumVerified:4}]);
 const now=Date.now();
 // A small real PDF, stored the same way an instructor's upload would be, so the on-page viewer has something to show.
@@ -60,9 +66,20 @@ await Submission.create([
   attempt(1,0,"APPROVED","def runningSum(nums):\n    out = []\n    for i in range(len(nums)):\n        out.append(sum(nums[:i + 1]))\n    return out\n",scored(46,10,21),"Works, but this is quadratic. Carry the total forward instead."),
   attempt(1,1,"CHANGES_REQUESTED","def majorityElement(nums):\n    for n in nums:\n        if nums.count(n) > len(nums) // 2:\n            return n\n",scored(40,8,20),"Correct but O(n^2). Try a counter or Boyer-Moore."),
 ]);
+await Announcement.create({institutionId:institution._id,cohortId:cohort._id,authorId:instructor._id,title:"Mock interviews start next week",body:"Sign-up sheet goes up on Monday. Bring one problem you found hard and be ready to talk through it.",pinned:true});
+const quizQuestions=[
+  {text:"What is the average time to look up a key in a hash map?",options:["O(1)","O(log n)","O(n)","O(n log n)"],answer:0,points:1},
+  {text:"Which structure gives you the smallest element fastest?",options:["Stack","Min-heap","Queue","Hash set"],answer:1,points:1},
+  {text:"Two pointers moving in from both ends needs the array to be…",options:["Reversed","Of even length","Sorted","Free of duplicates"],answer:2,points:2},
+];
+const quiz=await Quiz.create({institutionId:institution._id,cohortId:cohort._id,moduleId:modules[0]._id,createdBy:instructor._id,title:"Arrays and hashing check",instructions:"Five minutes, three questions. No notes.",timeLimitMinutes:5,status:"PUBLISHED",questions:quizQuestions});
+await Quiz.create({institutionId:institution._id,cohortId:cohort._id,moduleId:modules[0]._id,createdBy:instructor._id,title:"Sliding window warm-up",status:"DRAFT",questions:quizQuestions.slice(0,2)});
+const quizTakers=await User.find({institutionId:institution._id,cohortId:cohort._id,role:"STUDENT",email:{$ne:"student@cohortly.dev"}}).limit(3).lean();
+await QuizAttempt.insertMany(quizTakers.map((s:{_id:unknown},i:number)=>{const answers=[0,i<2?1:0,i<1?2:3];const score=quizQuestions.reduce((n,q,k)=>n+(answers[k]===q.answer?q.points:0),0);return{quizId:quiz._id,studentId:s._id,institutionId:institution._id,cohortId:cohort._id,startedAt:new Date(Date.now()-3600000),submittedAt:new Date(Date.now()-3400000),answers,score,total:4};}));
+await Assignment.create({institutionId:institution._id,cohortId:cohort._id,moduleId:modules[0]._id,title:"Mini project: frequency counter",deadline:new Date(now+9*86400000),instructions:"Build something small with a hash map, then explain a choice you made.",problems:[{title:"Share your project",difficulty:"MEDIUM",points:20,kind:"LINK"},{title:"Why a hash map and not an array?",difficulty:"EASY",points:10,kind:"TEXT"}]});
 // A second cohort so admins have something to compare, a discussion thread and a pending absence request.
 const autumn=await Cohort.create({name:"DSA Autumn 2027",code:"DSA27B",institutionId:institution._id,startDate:new Date("2027-08-02"),endDate:new Date("2027-12-17"),status:"UPCOMING",instructorIds:[instructor._id]});
-await User.create([{name:"Ishaan Gupta",email:"ishaan@cohortly.dev",passwordHash,role:"STUDENT",institutionId:institution._id,cohortId:autumn._id,status:"ACTIVE",enrollmentDate:new Date()},{name:"Nisha Verma",email:"nisha@cohortly.dev",passwordHash,role:"STUDENT",institutionId:institution._id,cohortId:autumn._id,status:"ACTIVE",enrollmentDate:new Date()}]);
+await User.create([{name:"Ishaan Gupta",email:"ishaan@cohortly.dev",passwordHash,role:"STUDENT",institutionId:institution._id,cohortId:autumn._id,status:"ACTIVE",enrollmentDate:new Date(Date.now()-30*86400000)},{name:"Nisha Verma",email:"nisha@cohortly.dev",passwordHash,role:"STUDENT",institutionId:institution._id,cohortId:autumn._id,status:"ACTIVE",enrollmentDate:new Date(Date.now()-30*86400000)}]);
 const question=await Post.create({institutionId:institution._id,cohortId:cohort._id,targetType:"ASSIGNMENT",targetId:assignment._id,authorId:students[1]._id,body:"For Group Anagrams, is sorting each word acceptable or should we count letters?"});
 await Post.create({institutionId:institution._id,cohortId:cohort._id,targetType:"ASSIGNMENT",targetId:assignment._id,parentId:question._id,authorId:instructor._id,body:"Both pass. Sorting is O(k log k) per word; counting letters gets it to O(k). Try both and compare."});
 const nextSession=await Session.findOne({institutionId:institution._id,title:"Hash maps as a design tool"});

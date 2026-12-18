@@ -1,5 +1,5 @@
 import { connectDb } from "./db";
-import { Absence, Assignment, Attendance, Cohort, Module, PeerReview, Practice, Session, Submission, User } from "./models";
+import { Absence, Assignment, Attendance, Cohort, Module, PeerReview, Practice, Session, Submission, User, Quiz, QuizAttempt } from "./models";
 import type { SessionUser } from "./auth";
 import { REVIEWABLE, attendanceState, staffCohortIds, submissionScope, submissionWindow } from "./services";
 import { getSettings } from "./settings";
@@ -54,6 +54,11 @@ export async function nextSteps(user: SessionUser): Promise<Step[]> {
     for (const { a, window, left } of open.slice(0, 2)) {
       const soon = Boolean(window.deadline && window.deadline.getTime() - now.getTime() < 48 * 3_600_000);
       steps.push({ key: `solve-${a._id}`, icon: "solve", urgent: soon, title: `${a.title}: ${plural(left, "problem")} to solve`, detail: dueText(window.deadline), href: "/assignments", action: "Open" });
+    }
+    const quizzes = await Quiz.find({ institutionId: user.institutionId, cohortId: user.cohortId, status: "PUBLISHED", $or: [{ closesAt: null }, { closesAt: { $gt: new Date() } }] }).select("title timeLimitMinutes questions._id").lean();
+    const taken = new Set((await QuizAttempt.find({ studentId: user.id, quizId: { $in: quizzes.map((q: { _id: unknown }) => q._id) }, submittedAt: { $exists: true } }).distinct("quizId")).map(String));
+    for (const q of quizzes as { _id: unknown; title: string; timeLimitMinutes?: number; questions: unknown[] }[]) {
+      if (!taken.has(String(q._id))) steps.push({ key: `quiz-${q._id}`, icon: "solve", title: `Take the quiz: ${q.title}`, detail: `${plural(q.questions.length, "question")}${q.timeLimitMinutes ? ` · ${q.timeLimitMinutes} minutes` : ""}`, href: `/quizzes/${q._id}`, action: "Start" });
     }
     return steps.slice(0, 5);
   }

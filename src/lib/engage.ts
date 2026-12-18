@@ -2,6 +2,7 @@ import type { z } from "zod";
 import { connectDb } from "./db";
 import { Absence, Assignment, Attendance, Cohort, DailySolve, PeerReview, Post, Session, Submission, User } from "./models";
 import { levelFor, xpFor } from "./fun";
+import { courseFor } from "./courses";
 import type { SessionUser } from "./auth";
 import { HttpError, forbidden, notFound } from "./http";
 import { notify } from "./notify";
@@ -175,6 +176,7 @@ export async function studentProgress(institutionId: string, studentId: string) 
   // Submitting work or solving the daily problem both count as activity for the week.
   const streakState = streakInfo([...submissions.flatMap((s: { versions?: { submittedAt: Date }[] }) => (s.versions ?? []).map(v => v.submittedAt)), ...dailySolves.map((d: { createdAt: Date }) => d.createdAt)]);
   const streak = streakState.streak;
+  const levelNames = (await courseFor(institutionId, (await User.findById(studentId).select("cohortId").lean())?.cohortId)).levelNames;
   const xp = xpFor({ points: row?.points ?? 0, attended, reviewsDone, dailySolves: dailySolves.length, posts, streak });
   const marks = submissions
     .filter((s: { evaluation?: { evaluatedAt?: Date; marks?: number } }) => s.evaluation?.evaluatedAt && typeof s.evaluation.marks === "number")
@@ -189,7 +191,7 @@ export async function studentProgress(institutionId: string, studentId: string) 
   });
   return {
     student: { id: studentId, name: student.name as string, email: student.email as string, cohort: (student.cohortId?.name as string | undefined) ?? null, status: student.status as string, leetcode: student.leetcode, leetcodeUsername: student.leetcodeUsername as string | undefined },
-    summary: { attended, sessionsHeld: counted, attendanceRate: counted ? attended / counted : null, verified: row?.verified ?? 0, points: row?.points ?? 0, rank: row?.rank ?? null, cohortSize: board.length, streak, streakState, xp, level: levelFor(xp), dailySolves: dailySolves.length },
+    summary: { attended, sessionsHeld: counted, attendanceRate: counted ? attended / counted : null, verified: row?.verified ?? 0, points: row?.points ?? 0, rank: row?.rank ?? null, cohortSize: board.length, streak, streakState, xp, level: levelFor(xp, levelNames), dailySolves: dailySolves.length },
     badges, modules, attendance, marks,
     submissions: submissions.map((s: { _id: unknown; status: string; late?: boolean; updatedAt: Date; versions?: unknown[]; evaluation?: { marks?: number; comments?: string }; assignmentId?: { title?: string; problems?: { _id: unknown; title?: string }[] }; problemId: unknown }) => ({
       id: String(s._id), status: s.status, late: Boolean(s.late), versions: s.versions?.length ?? 0, marks: s.evaluation?.marks, feedback: s.evaluation?.comments,

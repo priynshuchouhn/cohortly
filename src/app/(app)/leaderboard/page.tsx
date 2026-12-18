@@ -9,6 +9,7 @@ import { Flame } from "lucide-react";
 import { leaderboard } from "@/lib/reports";
 import { cohortStreaks } from "@/lib/engage";
 import { cohortXp, levelFor } from "@/lib/fun";
+import { courseFor } from "@/lib/courses";
 import { staffCohortIds } from "@/lib/services";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +25,7 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
   const cohort = pickCohort(cohorts, (await searchParams).cohort);
   const [rows, streaks] = cohort ? await Promise.all([leaderboard(me.institutionId, String(cohort._id)), cohortStreaks(me.institutionId, String(cohort._id))]) : [[], new Map<string, number>()];
   const staff = me.role !== "STUDENT";
+  const levelNames = cohort ? (await courseFor(me.institutionId, cohort._id)).levelNames : undefined;
   const xp = cohort ? await cohortXp(me.institutionId, String(cohort._id), streaks) : new Map<string, number>();
 
   return (
@@ -41,7 +43,7 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
                 <tr key={r.id} className={r.id === me.id ? "me" : undefined}>
                   <td className="rank">{r.rank}</td>
                   <td><strong>{staff ? <Link className="row-link" href={`/students/${r.id}`}>{r.name}</Link> : r.name}</strong>{r.id === me.id && <span className="metric-note"> · you</span>}</td>
-                  <td><span className="level-chip" title={`${xp.get(r.id) ?? 0} XP`}><b>{levelFor(xp.get(r.id) ?? 0).number}</b>{levelFor(xp.get(r.id) ?? 0).name}</span></td>
+                  <td><span className="level-chip" title={`${xp.get(r.id) ?? 0} XP`}><b>{levelFor(xp.get(r.id) ?? 0, levelNames).number}</b>{levelFor(xp.get(r.id) ?? 0, levelNames).name}</span></td>
                   <td>{r.points}</td>
                   <td>{r.verified}</td>
                   <td>{r.attended}</td>

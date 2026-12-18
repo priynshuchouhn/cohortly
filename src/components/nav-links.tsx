@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Bell, BookOpen, CalendarDays, ChartNoAxesCombined, ClipboardCheck, Home, KeyRound, ListChecks, LogOut, Menu, QrCode, Settings, TrendingUp, Trophy, Users,
+  Bell, BookOpen, CalendarDays, ChartNoAxesCombined, CircleHelp, ClipboardCheck, Home, KeyRound, ListChecks, LogOut, Menu, QrCode, Settings, TrendingUp, Trophy, Users,
 } from "lucide-react";
 import type { Role } from "@/lib/models";
 
@@ -20,6 +20,7 @@ function menu(role: Role): Group[] {
       { title: "Learn", items: [
         { href: "/assignments", label: "Assignments", icon: ListChecks },
         { href: "/submissions", label: "My submissions", icon: ClipboardCheck },
+        { href: "/quizzes", label: "Quizzes", icon: CircleHelp },
         { href: "/curriculum", label: "Curriculum", icon: BookOpen },
       ] },
       { title: "Class", items: [
@@ -40,6 +41,7 @@ function menu(role: Role): Group[] {
       { href: "/calendar", label: "Sessions", icon: CalendarDays, also: ["/sessions", "/attendance", "/attend"] },
       { href: "/assignments", label: "Assignments", icon: ListChecks },
       { href: "/submissions", label: "Review queue", icon: ClipboardCheck, count: "review" },
+      { href: "/quizzes", label: "Quizzes", icon: CircleHelp },
       { href: "/curriculum", label: "Curriculum", icon: BookOpen },
     ] },
     { title: "Track", items: [

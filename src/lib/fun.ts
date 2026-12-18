@@ -5,6 +5,7 @@ import type { SessionUser } from "./auth";
 import { HttpError, notFound } from "./http";
 import { audit } from "./audit";
 import { problemSlug } from "./leetcode";
+import { courseFor, requireCourse } from "./courses";
 import { leaderboard } from "./reports";
 import type { practiceSchema } from "./validation";
 
@@ -35,11 +36,13 @@ export const LEVELS = [
 
 export type Level = { number: number; name: string; xp: number; floor: number; next: number | null; nextName: string | null; progress: number };
 
-export function levelFor(xp: number): Level {
+/** `names` lets a course rename the levels; the XP needed for each stays the same. */
+export function levelFor(xp: number, names?: string[]): Level {
+  const nameAt = (i: number) => names?.[i] || LEVELS[i].name;
   let index = 0;
   while (index + 1 < LEVELS.length && xp >= LEVELS[index + 1].at) index += 1;
   const floor = LEVELS[index].at, upper = LEVELS[index + 1];
-  return { number: index + 1, name: LEVELS[index].name, xp, floor, next: upper?.at ?? null, nextName: upper?.name ?? null, progress: upper ? (xp - floor) / (upper.at - floor) : 1 };
+  return { number: index + 1, name: nameAt(index), xp, floor, next: upper?.at ?? null, nextName: upper ? nameAt(index + 1) : null, progress: upper ? (xp - floor) / (upper.at - floor) : 1 };
 }
 
 /** XP for every student in a cohort, for the leaderboard. */
@@ -75,7 +78,8 @@ export function pickDaily<T>(pool: T[], cohortId: string, now = Date.now()): T |
 export async function dailyProblem(user: SessionUser, cohortId = user.cohortId) {
   if (!cohortId) return null;
   await connectDb();
-  const pool = await Practice.find({ institutionId: user.institutionId }).sort({ createdAt: 1, _id: 1 }).lean();
+  const course = await courseFor(user.institutionId, cohortId);
+  const pool = await Practice.find({ institutionId: user.institutionId, courseId: course._id }).sort({ createdAt: 1, _id: 1 }).lean();
   const problem = pickDaily(pool as { _id: unknown; title: string; url?: string; difficulty: string }[], cohortId);
   if (!problem) return null;
   const day = dayKey();
@@ -111,7 +115,8 @@ export async function solveDaily(user: SessionUser) {
 
 export async function addPractice(user: SessionUser, input: z.infer<typeof practiceSchema>) {
   await connectDb();
-  const item = await Practice.create({ institutionId: user.institutionId, title: input.title, url: input.url || undefined, difficulty: input.difficulty, createdBy: user.id });
+  const course = await requireCourse(user.institutionId, input.courseId);
+  const item = await Practice.create({ institutionId: user.institutionId, courseId: course._id, title: input.title, url: input.url || undefined, difficulty: input.difficulty, createdBy: user.id });
   await audit(user, { action: "practice.add", targetType: "Practice", targetId: item._id, summary: `Added daily problem "${input.title}"` });
   return item;
 }
