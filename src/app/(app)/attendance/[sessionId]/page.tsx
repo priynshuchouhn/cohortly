@@ -16,7 +16,8 @@ type Student = { _id: unknown; name: string };
 type Record_ = { studentId: unknown; status: string; markedAt: Date; source?: string; overrideReason?: string };
 
 export default async function SessionAttendance({ params }: { params: Promise<{ sessionId: string }> }) {
-  const me = (await currentUser())!;
+  const me = await currentUser();
+  if (!me) redirect("/login");
   if (me.role === "STUDENT") redirect("/attend");
   const { sessionId } = await params;
   if (!objectId.safeParse(sessionId).success) notFound();

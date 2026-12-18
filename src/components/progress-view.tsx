@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Award, Flame } from "lucide-react";
 import { MarksChart } from "@/components/analytics-charts";
 import { LocalTime } from "@/components/date-time-input";
+import { Celebrate } from "@/components/celebrate";
 import { StatusPill } from "@/components/status-pill";
 import type { studentProgress } from "@/lib/engage";
 
@@ -9,16 +10,29 @@ type Progress = NonNullable<Awaited<ReturnType<typeof studentProgress>>>;
 const percent = (value: number | null) => (value === null ? "—" : `${Math.round(value * 100)}%`);
 
 /** One student's attendance, work and feedback. Shown to the student and to their instructors. */
-export function ProgressView({ data }: { data: Progress }) {
+export function ProgressView({ data, celebrate = false }: { data: Progress; celebrate?: boolean }) {
   const { summary, badges, modules, attendance, submissions, marks } = data;
   const chart = marks.map(m => ({ label: m.at.slice(5, 10), title: m.title, marks: m.marks }));
+  const level = summary.level;
+  const state = summary.streakState;
+  // Shown to the student only: staff looking at this page should not trigger a celebration.
+  const achievements = [...badges.map(b => ({ key: `badge:${b.key}`, message: `New badge: ${b.label}` })), { key: `level:${level.number}`, message: `Level ${level.number}: ${level.name}` }];
   return (
     <>
+      {celebrate && <Celebrate scope={`progress:${data.student.id}`} achievements={achievements} />}
+      <div className="level-card">
+        <div className="level-badge"><span><small>Level</small>{level.number}</span></div>
+        <div className="level-body">
+          <strong>{level.name}</strong>
+          <div className="track" role="progressbar" aria-valuenow={Math.round(level.progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Progress to the next level"><span style={{ width: `${Math.round(level.progress * 100)}%` }} /></div>
+          <div className="progress-meta"><span>{level.xp} XP</span><span>{level.next ? `${level.next - level.xp} XP to ${level.nextName}` : "Top level reached"}</span></div>
+        </div>
+      </div>
       <section className="grid metrics">
         <div className="metric"><span className="metric-label">Attendance</span><strong className="metric-value">{percent(summary.attendanceRate)}</strong><span className="metric-note">{summary.attended} of {summary.sessionsHeld} sessions</span></div>
         <div className="metric"><span className="metric-label">Approved solutions</span><strong className="metric-value">{summary.verified}</strong><span className="metric-note">{summary.points} points</span></div>
         <div className="metric"><span className="metric-label">Cohort rank</span><strong className="metric-value">{summary.rank ? `#${summary.rank}` : "—"}</strong><span className="metric-note">{summary.cohortSize ? `of ${summary.cohortSize} students` : "Not in a cohort"}</span></div>
-        <div className="metric"><span className="metric-label">Weekly streak</span><strong className="metric-value">{summary.streak}</strong><span className="metric-note">{summary.streak === 1 ? "week" : "weeks"} in a row with a submission</span></div>
+        <div className="metric"><span className="metric-label">Weekly streak</span><strong className="metric-value">{summary.streak}</strong><span className="metric-note">{summary.streak === 1 ? "week" : "weeks"} in a row{state.activeThisWeek ? "" : summary.streak ? " · do something this week to keep it" : ""}{state.freezes ? ` · ${state.freezes} missed ${state.freezes === 1 ? "week" : "weeks"} forgiven` : ""}</span></div>
       </section>
 
       <div className="detail-grid">
@@ -54,6 +68,7 @@ export function ProgressView({ data }: { data: Progress }) {
             {badges.length ? (
               <div className="badges">{badges.map(b => <span className="badge-chip" key={b.key} title={b.detail}>{b.key === "streak" ? <Flame /> : <Award />}{b.label}</span>)}</div>
             ) : <p className="prose" style={{ margin: 0 }}>Badges appear for approved solutions, finished modules, weekly streaks and full attendance.</p>}
+            <p className="metric-note" style={{ margin: "12px 0 0" }}>XP comes from approved solutions, attending sessions, daily problems, reviewing classmates and keeping your streak. One missed week in four is forgiven.</p>
           </section>
           <section className="panel">
             <div className="panel-head"><h2>Curriculum</h2></div>

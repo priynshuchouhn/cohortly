@@ -13,7 +13,8 @@ export const dynamic = "force-dynamic";
 const percent = (value: number | null) => (value === null ? "—" : `${Math.round(value * 100)}%`);
 
 export default async function CompareCohorts() {
-  const me = (await currentUser())!;
+  const me = await currentUser();
+  if (!me) redirect("/login");
   if (me.role === "STUDENT") redirect("/dashboard");
   await connectDb();
   const ids = await staffCohortIds(me);

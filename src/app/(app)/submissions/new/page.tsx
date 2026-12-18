@@ -13,7 +13,8 @@ import { getSettings } from "@/lib/settings";
 export const dynamic = "force-dynamic";
 
 export default async function NewSubmission({ searchParams }: { searchParams: Promise<{ assignment?: string; problem?: string }> }) {
-  const me = (await currentUser())!;
+  const me = await currentUser();
+  if (!me) redirect("/login");
   if (me.role !== "STUDENT") redirect("/submissions");
   const { assignment: assignmentId, problem: problemId } = await searchParams;
   if (!objectId.safeParse(assignmentId).success || !objectId.safeParse(problemId).success || !me.cohortId) notFound();

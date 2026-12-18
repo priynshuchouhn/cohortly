@@ -5,13 +5,16 @@ import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { User } from "@/lib/models";
 import { studentProgress } from "@/lib/engage";
+import { cohortInsights } from "@/lib/insights";
+import { StudentInsightPanel } from "@/components/insights";
 import { peopleScope } from "@/lib/services";
 import { objectId } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 
 export default async function StudentProgress({ params }: { params: Promise<{ id: string }> }) {
-  const me = (await currentUser())!;
+  const me = await currentUser();
+  if (!me) redirect("/login");
   const { id } = await params;
   if (!objectId.safeParse(id).success) notFound();
   if (me.role === "STUDENT") redirect(id === me.id ? "/progress" : "/dashboard");
@@ -20,6 +23,9 @@ export default async function StudentProgress({ params }: { params: Promise<{ id
   if (!(await User.exists({ $and: [await peopleScope(me), { _id: id, role: "STUDENT" }] }))) notFound();
   const data = await studentProgress(me.institutionId, id);
   if (!data) notFound();
+  const person = await User.findById(id).select("cohortId").lean();
+  const insights = person?.cohortId ? await cohortInsights(me.institutionId, String(person.cohortId)) : null;
+  const insight = insights?.students.find(s => s.id === id);
   return (
     <>
       <PageHeader
@@ -27,6 +33,7 @@ export default async function StudentProgress({ params }: { params: Promise<{ id
         subtitle={`${data.student.cohort ?? "No cohort"} · ${data.student.email}${data.student.status === "ACTIVE" ? "" : " · deactivated"}`}
         back={{ href: "/people", label: "People" }}
       />
+      {insight && insights && <StudentInsightPanel student={insight} criteria={insights.criteria} cohort={insights.cohortRubric} />}
       <ProgressView data={data} />
     </>
   );

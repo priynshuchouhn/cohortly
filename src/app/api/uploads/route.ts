@@ -19,8 +19,11 @@ export const POST = route(async req => {
   const contentType = file.type.split(";")[0].trim().toLowerCase();
   if (!(ALLOWED_TYPES[kind] as readonly string[]).includes(contentType)) throw new HttpError(415, "This file type is not accepted");
 
+  const bytes = Buffer.from(await file.arrayBuffer());
+  // A PDF is shown inside the page, so make sure it really is one.
+  if (contentType === "application/pdf" && !bytes.subarray(0, 1024).includes("%PDF-")) throw new HttpError(415, "This file is not a valid PDF");
   const key = newStorageKey(user.institutionId);
-  await objectStore().put(key, Buffer.from(await file.arrayBuffer()), contentType);
+  await objectStore().put(key, bytes, contentType);
   await connectDb();
   const upload = await Upload.create({ institutionId: user.institutionId, ownerId: user.id, cohortId: user.role === "STUDENT" ? user.cohortId : undefined, kind, key, filename: file.name.slice(0, 200), contentType, size: file.size });
   return NextResponse.json({ id: String(upload._id), url: `/api/files/${upload._id}`, filename: upload.filename }, { status: 201 });

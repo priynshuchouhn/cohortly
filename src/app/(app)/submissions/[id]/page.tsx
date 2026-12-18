@@ -1,11 +1,12 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { format } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { ApiForm } from "@/components/api-form";
 import { SolutionFields } from "@/components/solution-fields";
 import { ActionButton } from "@/components/action-button";
 import { CodeReview } from "@/components/code-review";
+import { Celebrate } from "@/components/celebrate";
 import { getSettings } from "@/lib/settings";
 import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
@@ -37,7 +38,8 @@ function Feedback({ evaluation, heading }: { evaluation: Evaluation; heading: st
 }
 
 export default async function SubmissionDetail({ params }: { params: Promise<{ id: string }> }) {
-  const me = (await currentUser())!;
+  const me = await currentUser();
+  if (!me) redirect("/login");
   const { id } = await params;
   if (!objectId.safeParse(id).success) notFound();
   await connectDb();
@@ -80,6 +82,7 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
         subtitle={`${item.assignmentId?.title ?? "Assignment"}${reviewing ? " · peer review" : student ? "" : ` · ${item.studentId?.name}`}`}
         back={{ href: "/submissions", label: student ? "My submissions" : "Review queue" }}
       />
+      {student && !reviewing && status === "APPROVED" && <Celebrate scope={`approved:${me.id}`} achievements={[{ key: id, message: `Approved: ${problem?.title ?? "your solution"}` }]} seedFirst={false} />}
       <div className="detail-grid">
         <div className="stack">
           {versions.map((v, i) => (

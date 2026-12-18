@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import { connectDb } from "./db";
-import { Absence, Assignment, Attendance, Cohort, PeerReview, Post, Session, Submission, User } from "./models";
+import { Absence, Assignment, Attendance, Cohort, DailySolve, PeerReview, Post, Session, Submission, User } from "./models";
+import { levelFor, xpFor } from "./fun";
 import type { SessionUser } from "./auth";
 import { HttpError, forbidden, notFound } from "./http";
 import { notify } from "./notify";
@@ -112,15 +113,27 @@ const WEEK = 7 * 86_400_000;
 /** Monday-based week number since the epoch, in UTC. */
 export const weekIndex = (date: Date | string | number) => Math.floor((new Date(date).getTime() - 4 * 86_400_000) / WEEK);
 
-/** Consecutive weeks with at least one submission, counting back from this week or last. */
-export function weeklyStreak(dates: (Date | string)[], now = Date.now()) {
+/**
+ * Consecutive active weeks, counting back from this week or last. One missed week in any
+ * four is forgiven (a "streak freeze"): it does not add to the count, but it does not end the streak.
+ */
+export function streakInfo(dates: (Date | string)[], now = Date.now()) {
   const weeks = new Set(dates.map(weekIndex));
   let week = weekIndex(now);
   if (!weeks.has(week)) week -= 1;
-  let streak = 0;
-  while (weeks.has(week)) { streak += 1; week -= 1; }
-  return streak;
+  let streak = 0, freezes = 0, lastFreeze = Infinity;
+  while (true) {
+    if (weeks.has(week)) streak += 1;
+    // A gap is bridged only if there was activity on both sides and no other freeze in the four weeks after it.
+    else if (streak > 0 && weeks.has(week - 1) && lastFreeze - week >= 4) { freezes += 1; lastFreeze = week; }
+    else break;
+    week -= 1;
+  }
+  const current = weekIndex(now);
+  return { streak, freezes, activeThisWeek: weeks.has(current), freezeAvailable: lastFreeze - current >= 4 };
 }
+
+export const weeklyStreak = (dates: (Date | string)[], now = Date.now()) => streakInfo(dates, now).streak;
 
 export type Badge = { key: string; label: string; detail: string };
 
@@ -144,7 +157,9 @@ export async function studentProgress(institutionId: string, studentId: string) 
   const student = await User.findOne({ _id: studentId, institutionId, role: "STUDENT" }).populate("cohortId", "name").lean();
   if (!student) return null;
   const cohortId = student.cohortId?._id ? String(student.cohortId._id) : null;
-  const [modules, submissions, sessions, board, reviewsDone] = await Promise.all([
+  const [dailySolves, posts, modules, submissions, sessions, board, reviewsDone] = await Promise.all([
+    DailySolve.find({ studentId }).select("createdAt").lean(),
+    Post.countDocuments({ authorId: studentId }),
     eligibility(studentId, institutionId),
     Submission.find({ institutionId, studentId }).populate("assignmentId", "title problems._id problems.title").sort({ updatedAt: -1 }).lean(),
     cohortId ? Session.find({ institutionId, cohortId, endsAt: { $lt: new Date() }, status: { $ne: "CANCELLED" } }).select("title startsAt").sort({ startsAt: -1 }).lean() : [],
@@ -157,7 +172,10 @@ export async function studentProgress(institutionId: string, studentId: string) 
   const attended = attendance.filter((a: { status: string }) => a.status === "PRESENT" || a.status === "LATE").length;
   const counted = attendance.filter((a: { status: string }) => a.status !== "EXCUSED").length;
   const row = board.find(r => r.id === studentId);
-  const streak = weeklyStreak(submissions.flatMap((s: { versions?: { submittedAt: Date }[] }) => (s.versions ?? []).map(v => v.submittedAt)));
+  // Submitting work or solving the daily problem both count as activity for the week.
+  const streakState = streakInfo([...submissions.flatMap((s: { versions?: { submittedAt: Date }[] }) => (s.versions ?? []).map(v => v.submittedAt)), ...dailySolves.map((d: { createdAt: Date }) => d.createdAt)]);
+  const streak = streakState.streak;
+  const xp = xpFor({ points: row?.points ?? 0, attended, reviewsDone, dailySolves: dailySolves.length, posts, streak });
   const marks = submissions
     .filter((s: { evaluation?: { evaluatedAt?: Date; marks?: number } }) => s.evaluation?.evaluatedAt && typeof s.evaluation.marks === "number")
     .map((s: { evaluation: { evaluatedAt: Date; marks: number }; assignmentId?: { problems?: { _id: unknown; title?: string }[] }; problemId: unknown }) => ({
@@ -171,7 +189,7 @@ export async function studentProgress(institutionId: string, studentId: string) 
   });
   return {
     student: { id: studentId, name: student.name as string, email: student.email as string, cohort: (student.cohortId?.name as string | undefined) ?? null, status: student.status as string, leetcode: student.leetcode, leetcodeUsername: student.leetcodeUsername as string | undefined },
-    summary: { attended, sessionsHeld: counted, attendanceRate: counted ? attended / counted : null, verified: row?.verified ?? 0, points: row?.points ?? 0, rank: row?.rank ?? null, cohortSize: board.length, streak },
+    summary: { attended, sessionsHeld: counted, attendanceRate: counted ? attended / counted : null, verified: row?.verified ?? 0, points: row?.points ?? 0, rank: row?.rank ?? null, cohortSize: board.length, streak, streakState, xp, level: levelFor(xp), dailySolves: dailySolves.length },
     badges, modules, attendance, marks,
     submissions: submissions.map((s: { _id: unknown; status: string; late?: boolean; updatedAt: Date; versions?: unknown[]; evaluation?: { marks?: number; comments?: string }; assignmentId?: { title?: string; problems?: { _id: unknown; title?: string }[] }; problemId: unknown }) => ({
       id: String(s._id), status: s.status, late: Boolean(s.late), versions: s.versions?.length ?? 0, marks: s.evaluation?.marks, feedback: s.evaluation?.comments,
@@ -186,5 +204,6 @@ export async function cohortStreaks(institutionId: string, cohortId: string) {
   const submissions = await Submission.find({ institutionId, cohortId }).select("studentId versions.submittedAt").lean();
   const dates = new Map<string, Date[]>();
   for (const s of submissions) dates.set(String(s.studentId), [...(dates.get(String(s.studentId)) ?? []), ...(s.versions ?? []).map((v: { submittedAt: Date }) => v.submittedAt)]);
+  for (const d of await DailySolve.find({ cohortId }).select("studentId createdAt").lean()) dates.set(String(d.studentId), [...(dates.get(String(d.studentId)) ?? []), d.createdAt]);
   return new Map([...dates].map(([id, list]) => [id, weeklyStreak(list)]));
 }

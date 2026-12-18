@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
 import { CohortChips, pickCohort } from "@/components/cohort-chips";
 import { currentUser } from "@/lib/auth";
@@ -7,12 +8,14 @@ import Link from "next/link";
 import { Flame } from "lucide-react";
 import { leaderboard } from "@/lib/reports";
 import { cohortStreaks } from "@/lib/engage";
+import { cohortXp, levelFor } from "@/lib/fun";
 import { staffCohortIds } from "@/lib/services";
 
 export const dynamic = "force-dynamic";
 
 export default async function Leaderboard({ searchParams }: { searchParams: Promise<{ cohort?: string }> }) {
-  const me = (await currentUser())!;
+  const me = await currentUser();
+  if (!me) redirect("/login");
   await connectDb();
   const ids = await staffCohortIds(me);
   const query: Record<string, unknown> = { institutionId: me.institutionId };
@@ -21,6 +24,7 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
   const cohort = pickCohort(cohorts, (await searchParams).cohort);
   const [rows, streaks] = cohort ? await Promise.all([leaderboard(me.institutionId, String(cohort._id)), cohortStreaks(me.institutionId, String(cohort._id))]) : [[], new Map<string, number>()];
   const staff = me.role !== "STUDENT";
+  const xp = cohort ? await cohortXp(me.institutionId, String(cohort._id), streaks) : new Map<string, number>();
 
   return (
     <>
@@ -31,18 +35,19 @@ export default async function Leaderboard({ searchParams }: { searchParams: Prom
       ) : (
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Rank</th><th>Student</th><th>Points</th><th>Approved solutions</th><th>Sessions attended</th><th>Weekly streak</th></tr></thead>
+            <thead><tr><th>Rank</th><th>Student</th><th>Level</th><th>Points</th><th>Approved solutions</th><th>Sessions attended</th><th>Weekly streak</th></tr></thead>
             <tbody>
               {rows.length ? rows.map(r => (
                 <tr key={r.id} className={r.id === me.id ? "me" : undefined}>
                   <td className="rank">{r.rank}</td>
                   <td><strong>{staff ? <Link className="row-link" href={`/students/${r.id}`}>{r.name}</Link> : r.name}</strong>{r.id === me.id && <span className="metric-note"> · you</span>}</td>
+                  <td><span className="level-chip" title={`${xp.get(r.id) ?? 0} XP`}><b>{levelFor(xp.get(r.id) ?? 0).number}</b>{levelFor(xp.get(r.id) ?? 0).name}</span></td>
                   <td>{r.points}</td>
                   <td>{r.verified}</td>
                   <td>{r.attended}</td>
                   <td>{(streaks.get(r.id) ?? 0) >= 2 ? <span className="badge-chip"><Flame />{streaks.get(r.id)} weeks</span> : (streaks.get(r.id) ?? 0) === 1 ? "1 week" : "—"}</td>
                 </tr>
-              )) : <tr><td colSpan={6} className="empty">No students in this cohort yet.</td></tr>}
+              )) : <tr><td colSpan={7} className="empty">No students in this cohort yet.</td></tr>}
             </tbody>
           </table>
         </div>

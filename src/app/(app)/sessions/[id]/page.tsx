@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
 import { Modal } from "@/components/modal";
 import { ApiForm } from "@/components/api-form";
@@ -20,7 +20,8 @@ export const dynamic = "force-dynamic";
 type Resource = { _id: unknown; title: string; url: string; kind?: string; published?: boolean };
 
 export default async function SessionDetail({ params }: { params: Promise<{ id: string }> }) {
-  const me = (await currentUser())!;
+  const me = await currentUser();
+  if (!me) redirect("/login");
   const { id } = await params;
   if (!objectId.safeParse(id).success) notFound();
   await connectDb();

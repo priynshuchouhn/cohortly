@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
 import { currentUser } from "@/lib/auth";
@@ -18,7 +19,8 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
 
 export default async function Submissions({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
-  const me = (await currentUser())!;
+  const me = await currentUser();
+  if (!me) redirect("/login");
   const student = me.role === "STUDENT";
   await connectDb();
   const conditions = { $and: [await submissionScope(me), submissionFilter(params)] };

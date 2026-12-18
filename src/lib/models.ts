@@ -18,7 +18,11 @@ const InstitutionSchema = new Schema({ name: { type: String, required: true }, s
 const CohortSchema = new Schema({ name: { type: String, required: true }, code: { type: String, required: true }, institutionId: oid("Institution"), startDate: Date, endDate: Date, status: { type: String, enum: ["ACTIVE", "UPCOMING", "COMPLETED"], default: "ACTIVE" }, instructorIds: [{ type: Schema.Types.ObjectId, ref: "User" }] }, opts);
 CohortSchema.index({ institutionId: 1, code: 1 }, { unique: true });
 
-const ModuleSchema = new Schema({ institutionId: oid("Institution"), name: { type: String, required: true }, description: String, objectives: [String], order: { type: Number, required: true }, minimumVerified: { type: Number, default: 3, min: 1 }, status: { type: String, enum: ["DRAFT", "PUBLISHED"], default: "PUBLISHED" } }, opts);
+const ModuleSchema = new Schema({ institutionId: oid("Institution"), name: { type: String, required: true }, description: String, objectives: [String], order: { type: Number, required: true }, minimumVerified: { type: Number, default: 3, min: 1 }, status: { type: String, enum: ["DRAFT", "PUBLISHED"], default: "PUBLISHED" },
+  // Learning material shown on the module's page: notes (a link or an uploaded file), YouTube videos and ungraded practice questions.
+  notes: [{ title: { type: String, required: true }, url: { type: String, required: true }, kind: { type: String, enum: ["LINK", "FILE"], default: "LINK" }, addedBy: { type: Schema.Types.ObjectId, ref: "User" }, addedAt: { type: Date, default: Date.now } }],
+  videos: [{ title: { type: String, required: true }, youtubeId: { type: String, required: true }, addedBy: { type: Schema.Types.ObjectId, ref: "User" }, addedAt: { type: Date, default: Date.now } }],
+  practice: [{ title: { type: String, required: true }, url: String, difficulty: { type: String, enum: ["EASY", "MEDIUM", "HARD"], default: "EASY" } }] }, opts);
 ModuleSchema.index({ institutionId: 1, order: 1 }, { unique: true });
 
 const SessionSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), moduleId: { type: Schema.Types.ObjectId, ref: "Module" }, instructorId: oid("User"), title: { type: String, required: true }, description: String, startsAt: { type: Date, required: true, index: true }, endsAt: { type: Date, required: true }, location: String, status: { type: String, enum: ["SCHEDULED", "COMPLETED", "CANCELLED", "RESCHEDULED"], default: "SCHEDULED" }, preparation: String, resources: [{ title: { type: String, required: true }, url: { type: String, required: true }, kind: { type: String, enum: ["LINK", "FILE"], default: "LINK" }, published: { type: Boolean, default: true } }] }, opts);
@@ -37,7 +41,7 @@ SubmissionSchema.index({ institutionId: 1, cohortId: 1, status: 1 });
 const NotificationSchema = new Schema({ userId: oid("User"), title: String, message: String, type: { type: String }, link: String, readAt: Date }, opts);
 NotificationSchema.index({ userId: 1, createdAt: -1 });
 
-const UploadSchema = new Schema({ institutionId: oid("Institution"), ownerId: oid("User"), cohortId: { type: Schema.Types.ObjectId, ref: "Cohort" }, kind: { type: String, enum: ["AUDIO", "RESOURCE"], required: true }, key: { type: String, required: true }, filename: String, contentType: { type: String, required: true }, size: { type: Number, required: true } }, opts);
+const UploadSchema = new Schema({ institutionId: oid("Institution"), ownerId: oid("User"), cohortId: { type: Schema.Types.ObjectId, ref: "Cohort" }, moduleId: { type: Schema.Types.ObjectId, ref: "Module" }, kind: { type: String, enum: ["AUDIO", "RESOURCE"], required: true }, key: { type: String, required: true }, filename: String, contentType: { type: String, required: true }, size: { type: Number, required: true } }, opts);
 
 const PeerReviewSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), assignmentId: oid("Assignment"), submissionId: oid("Submission"), reviewerId: oid("User"), status: { type: String, enum: ["PENDING", "DONE"], default: "PENDING" }, rating: { type: Number, min: 1, max: 5 }, comments: String, completedAt: Date }, opts);
 PeerReviewSchema.index({ submissionId: 1, reviewerId: 1 }, { unique: true });
@@ -64,11 +68,19 @@ AbsenceSchema.index({ sessionId: 1, studentId: 1 }, { unique: true });
 // One row per reminder already sent, so a recurring job never repeats itself.
 const ReminderSchema = new Schema({ key: { type: String, required: true, unique: true }, createdAt: { type: Date, default: Date.now, expires: 60 * 60 * 24 * 90 } });
 
+// Short practice problems staff add to the pool; each cohort gets one per day, in rotation.
+const PracticeSchema = new Schema({ institutionId: oid("Institution"), title: { type: String, required: true }, url: String, difficulty: { type: String, enum: ["EASY", "MEDIUM", "HARD"], default: "EASY" }, createdBy: { type: Schema.Types.ObjectId, ref: "User" } }, opts);
+const DailySolveSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), studentId: oid("User"), day: { type: String, required: true }, practiceId: oid("Practice") }, opts);
+DailySolveSchema.index({ studentId: 1, day: 1 }, { unique: true });
+DailySolveSchema.index({ cohortId: 1, day: 1 });
+
 export const Upload = models.Upload || model("Upload", UploadSchema);
 export const PeerReview = models.PeerReview || model("PeerReview", PeerReviewSchema);
 export const Audit = models.Audit || model("Audit", AuditSchema);
 export const Post = models.Post || model("Post", PostSchema);
 export const Absence = models.Absence || model("Absence", AbsenceSchema);
 export const Reminder = models.Reminder || model("Reminder", ReminderSchema);
+export const Practice = models.Practice || model("Practice", PracticeSchema);
+export const DailySolve = models.DailySolve || model("DailySolve", DailySolveSchema);
 export type Role = "ADMIN" | "INSTRUCTOR" | "STUDENT";
 export type Id = Types.ObjectId;

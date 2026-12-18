@@ -7,8 +7,9 @@ import { notify, notifyCohortStudents } from "./notify";
 import { audit } from "./audit";
 import { criterionKey, getSettings } from "./settings";
 import { hashPassword, requireCohort, staffCohortIds, temporaryPassword } from "./services";
+import { youtubeId } from "./validation";
 import type {
-  assignmentPatchSchema, assignmentSchema, cohortPatchSchema, manualAttendanceSchema, modulePatchSchema, moduleSchema,
+  materialSchema, assignmentPatchSchema, assignmentSchema, cohortPatchSchema, manualAttendanceSchema, modulePatchSchema, moduleSchema,
   extensionSchema, personPatchSchema, resourceSchema, sessionPatchSchema, sessionSchema, settingsSchema,
 } from "./validation";
 import { importRowSchema } from "./validation";
@@ -37,6 +38,53 @@ export async function updateModule(user: SessionUser, id: string, input: z.infer
   const item = await Module.findOneAndUpdate({ _id: id, institutionId: user.institutionId }, input, AFTER);
   if (!item) throw notFound("Module");
   await audit(user, { action: "module.update", targetType: "Module", targetId: item._id, summary: `Edited module "${item.name}" (${Object.keys(input).join(", ")})` });
+  return item;
+}
+
+const MATERIAL_LIST = { NOTE: "notes", VIDEO: "videos", PRACTICE: "practice" } as const;
+const MATERIAL_NAME = { NOTE: "notes", VIDEO: "a video", PRACTICE: "a practice question" } as const;
+
+/** Adds a note, YouTube video or practice question to a module's page. */
+export async function addMaterial(user: SessionUser, moduleId: string, input: z.infer<typeof materialSchema>) {
+  await connectDb();
+  const item = await Module.findOne({ _id: moduleId, institutionId: user.institutionId });
+  if (!item) throw notFound("Module");
+  if (input.type === "NOTE") {
+    let url = input.url;
+    if (input.uploadId) {
+      const upload = await Upload.findOne({ _id: input.uploadId, institutionId: user.institutionId, kind: "RESOURCE" });
+      if (!upload) throw new HttpError(400, "That file was not uploaded or has expired");
+      // Ties the file to the module so everyone in the institution who can see the module can open it.
+      upload.moduleId = item._id;
+      await upload.save();
+      url = `/api/files/${upload._id}`;
+    }
+    item.notes.push({ title: input.title, url, kind: input.uploadId ? "FILE" : "LINK", addedBy: user.id });
+  } else if (input.type === "VIDEO") {
+    const id = youtubeId(input.url)!;
+    if (item.videos.some((v: { youtubeId: string }) => v.youtubeId === id)) throw new HttpError(409, "That video is already on this module");
+    item.videos.push({ title: input.title, youtubeId: id, addedBy: user.id });
+  } else {
+    item.practice.push({ title: input.title, url: input.url, difficulty: input.difficulty });
+  }
+  await item.save();
+  await audit(user, { action: "module.material.add", targetType: "Module", targetId: item._id, summary: `Added ${MATERIAL_NAME[input.type]} "${input.title}" to "${item.name}"` });
+  return item;
+}
+
+export async function removeMaterial(user: SessionUser, moduleId: string, type: keyof typeof MATERIAL_LIST, materialId: string) {
+  await connectDb();
+  const item = await Module.findOne({ _id: moduleId, institutionId: user.institutionId });
+  if (!item) throw notFound("Module");
+  const entry = item[MATERIAL_LIST[type]].id(materialId);
+  if (!entry) throw notFound("Item");
+  const title = entry.title;
+  // An uploaded note is detached from the module, so its link stops working for students.
+  const fileId = type === "NOTE" && entry.kind === "FILE" ? String(entry.url).split("/").pop() : null;
+  entry.deleteOne();
+  await item.save();
+  if (fileId) await Upload.updateOne({ _id: fileId, institutionId: user.institutionId }, { $unset: { moduleId: 1 } });
+  await audit(user, { action: "module.material.remove", targetType: "Module", targetId: item._id, summary: `Removed "${title}" from "${item.name}"` });
   return item;
 }
 

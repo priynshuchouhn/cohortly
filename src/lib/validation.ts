@@ -130,6 +130,31 @@ export const resourceSchema = z
   .object({ title: z.string().trim().min(2), url: httpUrl.optional(), uploadId: objectId.optional(), published: z.boolean().optional() })
   .refine(x => Boolean(x.url) !== Boolean(x.uploadId), { message: "Provide either a link or a file", path: ["url"] });
 
+/** The 11-character id from any of the usual YouTube link shapes, or null. */
+export function youtubeId(link: string) {
+  try {
+    const url = new URL(link.trim());
+    const host = url.hostname.replace(/^(www\.|m\.|music\.)/, "");
+    let id: string | null = null;
+    if (host === "youtu.be") id = url.pathname.slice(1).split("/")[0];
+    else if (host === "youtube.com" || host === "youtube-nocookie.com") {
+      const [, first, second] = url.pathname.split("/");
+      id = first === "watch" ? url.searchParams.get("v") : ["embed", "shorts", "live", "v"].includes(first) ? second : null;
+    }
+    return id && /^[\w-]{11}$/.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+export const materialSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("NOTE"), title: z.string().trim().min(2).max(120), url: httpUrl.optional(), uploadId: objectId.optional() })
+    .refine(x => Boolean(x.url) !== Boolean(x.uploadId), { message: "Provide either a link or a file", path: ["url"] }),
+  z.object({ type: z.literal("VIDEO"), title: z.string().trim().min(2).max(120), url: z.string().trim().refine(u => youtubeId(u) !== null, "Paste a YouTube link, for example https://www.youtube.com/watch?v=…") }),
+  z.object({ type: z.literal("PRACTICE"), title: z.string().trim().min(2).max(120), url: httpUrl.optional(), difficulty: z.enum(["EASY", "MEDIUM", "HARD"]).default("EASY") }),
+]);
+export const materialType = z.enum(["NOTE", "VIDEO", "PRACTICE"]);
+
 export const manualAttendanceSchema = z.object({
   sessionId: objectId,
   studentId: objectId,
@@ -170,5 +195,6 @@ export const inlineCommentSchema = z.object({ versionId: objectId, line: z.numbe
 export const extensionSchema = z.object({ studentId: objectId, deadline: z.coerce.date().nullable(), reason: z.string().trim().max(300).optional() });
 export const postSchema = z.object({ targetType: z.enum(["ASSIGNMENT", "SESSION"]), targetId: objectId, parentId: objectId.optional(), body: z.string().trim().min(2).max(4000) });
 export const absenceSchema = z.object({ sessionId: objectId, reason: z.string().trim().min(5, "Give a short reason").max(500) });
+export const practiceSchema = z.object({ title: z.string().trim().min(2).max(120), url: z.string().trim().url().refine(u => /^https?:\/\//i.test(u), "Use an http or https link").optional().or(z.literal("")), difficulty: z.enum(["EASY", "MEDIUM", "HARD"]) });
 export const absenceDecisionSchema = z.object({ status: z.enum(["APPROVED", "DECLINED"]) });
 export const pushSubscriptionSchema = z.object({ endpoint: z.string().url().max(1000), keys: z.object({ p256dh: z.string().min(10).max(300), auth: z.string().min(10).max(300) }) });

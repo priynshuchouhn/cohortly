@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
 import { ActionButton } from "@/components/action-button";
@@ -11,7 +12,8 @@ export const dynamic = "force-dynamic";
 type Item = { _id: unknown; title?: string; message?: string; link?: string; readAt?: Date; createdAt: Date };
 
 export default async function Notifications() {
-  const me = (await currentUser())!;
+  const me = await currentUser();
+  if (!me) redirect("/login");
   await connectDb();
   const items: Item[] = await Notification.find({ userId: me.id }).sort({ createdAt: -1 }).limit(100).lean();
   const unread = items.filter(i => !i.readAt).length;

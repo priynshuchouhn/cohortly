@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
 import { MarkAttendance } from "@/components/mark-attendance";
 import { QrScanner } from "@/components/qr-scanner";
@@ -6,7 +7,8 @@ import { currentUser } from "@/lib/auth";
 export const dynamic = "force-dynamic";
 
 export default async function Attend({ searchParams }: { searchParams: Promise<{ token?: string }> }) {
-  const me = (await currentUser())!;
+  const me = await currentUser();
+  if (!me) redirect("/login");
   const { token } = await searchParams;
   return (
     <>

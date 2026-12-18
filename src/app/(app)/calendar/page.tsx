@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { format } from "date-fns";
 import { PageHeader } from "@/components/page-header";
@@ -16,7 +17,8 @@ type Row = { _id: unknown; title: string; startsAt: Date; endsAt: Date; location
 type Option = { _id: unknown; name: string };
 
 export default async function Calendar() {
-  const me = (await currentUser())!;
+  const me = await currentUser();
+  if (!me) redirect("/login");
   const staff = me.role !== "STUDENT";
   await connectDb();
   const institution = { institutionId: me.institutionId };

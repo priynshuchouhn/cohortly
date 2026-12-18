@@ -18,7 +18,8 @@ const AREAS = [["attendance", "Attendance"], ["absence", "Absences"], ["person",
 const linkFor = (e: Entry) => (e.targetType === "Submission" ? `/submissions/${e.targetId}` : e.targetType === "Session" ? `/sessions/${e.targetId}` : e.targetType === "Assignment" ? `/assignments/${e.targetId}` : null);
 
 export default async function AuditLog({ searchParams }: { searchParams: Promise<Params> }) {
-  const me = (await currentUser())!;
+  const me = await currentUser();
+  if (!me) redirect("/login");
   if (me.role !== "ADMIN") redirect("/dashboard");
   const params = await searchParams;
   await connectDb();

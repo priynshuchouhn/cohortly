@@ -1,8 +1,9 @@
 import { connectDb } from "./db";
-import { Absence, Assignment, Attendance, Cohort, Module, PeerReview, Session, Submission, User } from "./models";
+import { Absence, Assignment, Attendance, Cohort, Module, PeerReview, Practice, Session, Submission, User } from "./models";
 import type { SessionUser } from "./auth";
 import { REVIEWABLE, attendanceState, staffCohortIds, submissionScope, submissionWindow } from "./services";
 import { getSettings } from "./settings";
+import { attentionCount } from "./insights";
 
 export type Step = { key: string; icon: "checkin" | "fix" | "review" | "solve" | "attendance" | "absence" | "setup"; title: string; detail: string; href: string; action: string; urgent?: boolean };
 
@@ -77,7 +78,11 @@ export async function nextSteps(user: SessionUser): Promise<Step[]> {
     steps.push({ key: `absence-${sessionId}`, icon: "absence", title: `${plural(count, "absence request")} for ${title}`, detail: "Approve or decline before the session starts.", href: `/attendance/${sessionId}`, action: "Decide" });
   }
 
+  const attention = await attentionCount(user);
+  if (attention.total > 0) steps.push({ key: "attention", icon: "absence", urgent: attention.high > 0, title: `${plural(attention.total, "student")} ${attention.total === 1 ? "needs" : "need"} attention`, detail: "Falling attendance, missed deadlines or no recent activity. See who and why.", href: `/analytics?cohort=${attention.cohortId}#attention`, action: "See who" });
+
   // A new workspace needs setting up in a particular order; say which step is next.
+  if (!(await Practice.exists(institution))) steps.push({ key: "setup-daily", icon: "setup", title: "Add daily practice problems", detail: "Students get one a day from the pool you build. Five or more keeps it fresh.", href: "/curriculum", action: "Add problems" });
   if (user.role === "ADMIN") {
     const [cohorts, modules, students] = await Promise.all([Cohort.countDocuments(institution), Module.countDocuments(institution), User.countDocuments({ ...institution, role: "STUDENT" })]);
     if (!cohorts) steps.push({ key: "setup-cohort", icon: "setup", title: "Create your first cohort", detail: "A cohort is a group of students who learn together.", href: "/people", action: "Create cohort" });

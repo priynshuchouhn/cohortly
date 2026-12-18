@@ -449,3 +449,146 @@ describe("scheduled jobs endpoint", () => {
     expect((await call(POST as never, { body: {} })).status).toBe(503);
   });
 });
+
+describe("daily problem", () => {
+  it("lets staff, and only staff of the institution, manage the pool", async () => {
+    const pool = await import("@/app/api/practice/route");
+    const item = await import("@/app/api/practice/[id]/route");
+    const body = { title: "Valid Parentheses", url: "https://leetcode.com/problems/valid-parentheses/", difficulty: "EASY" };
+    expect((await call(pool.POST, { as: w.tokens.sam, body })).status).toBe(403);
+    expect((await call(pool.GET, { as: w.tokens.sam })).status).toBe(403);
+    expect((await call(pool.POST, { as: w.tokens.teacher, body: { ...body, url: "javascript:alert(1)" } })).status).toBe(400);
+    const made = await call(pool.POST, { as: w.tokens.teacher, body });
+    expect(made.status).toBe(201);
+    expect((await call(pool.GET, { as: w.tokens.outsider })).data).toEqual([]);
+    expect((await call(item.DELETE, { as: w.tokens.outsider, id: made.data._id })).status).toBe(404);
+    expect((await call(pool.GET, { as: w.tokens.admin })).data).toHaveLength(1);
+  });
+  it("lets a student mark today's problem solved once", async () => {
+    const { GET, POST } = await import("@/app/api/daily/route");
+    const before = await call(GET, { as: w.tokens.sam });
+    expect(before.data).toMatchObject({ title: "Valid Parentheses", solved: false, solvedBy: 0 });
+    expect((await call(POST, { as: w.tokens.teacher, body: {} })).status).toBe(403);
+    const solved = await call(POST, { as: w.tokens.sam, body: {} });
+    expect(solved.status).toBe(201);
+    expect(solved.data).toMatchObject({ solved: true, solvedBy: 1 });
+    expect((await call(POST, { as: w.tokens.sam, body: {} })).status).toBe(409);
+    // Classmates see the count; another cohort has its own.
+    expect((await call(GET, { as: w.tokens.lee })).data).toMatchObject({ solved: false, solvedBy: 1 });
+    expect((await call(GET, { as: w.tokens.bea })).data.solvedBy).toBe(0);
+  });
+  it("counts the daily solve toward XP and the streak", async () => {
+    const { studentProgress } = await import("@/lib/engage");
+    const progress = await studentProgress(w.institutionId, w.ids.sam);
+    expect(progress!.summary.dailySolves).toBe(1);
+    expect(progress!.summary.streak).toBeGreaterThanOrEqual(1);
+    expect(progress!.summary.xp).toBeGreaterThanOrEqual(15);
+    expect(progress!.summary.level.number).toBeGreaterThanOrEqual(1);
+  });
+  it("answers with nothing when the pool is empty", async () => {
+    const { Practice } = await import("@/lib/models");
+    await Practice.deleteMany({});
+    const { GET, POST } = await import("@/app/api/daily/route");
+    expect((await call(GET, { as: w.tokens.lee })).data).toBeNull();
+    expect((await call(POST, { as: w.tokens.lee, body: {} })).status).toBe(404);
+  });
+});
+
+describe("student insights", () => {
+  it("builds risk, mastery and rubric figures for a cohort from real records", async () => {
+    const { Attendance, Submission } = await import("@/lib/models");
+    const { cohortInsights } = await import("@/lib/insights");
+    await Submission.deleteMany({ studentId: w.ids.lee });
+    await Attendance.deleteMany({ studentId: w.ids.lee });
+    await Submission.create({
+      institutionId: w.institutionId, cohortId: w.alpha._id, assignmentId: w.overdue._id, problemId: w.overdue.problems[0]._id, studentId: w.ids.bea, language: "PYTHON", status: "APPROVED",
+      versions: [{ code: CODE }], evaluation: { marks: 60, rubric: [{ key: "correctness", label: "Correctness", score: 45, max: 50 }, { key: "complexity", label: "Complexity", score: 5, max: 25 }] },
+    });
+    const insights = await cohortInsights(w.institutionId, id(w.alpha));
+    const lee = insights.students.find(s => s.id === w.ids.lee)!;
+    // The overdue assignment has two problems and Lee submitted neither, and missed the one past class.
+    expect(lee.facts).toMatchObject({ dueProblems: 2, missedProblems: 2, daysInactive: null, sessions: [false] });
+    expect(lee.risk.level).toBe("high");
+    expect(lee.risk.reasons).toContain("2 of 2 due problems not submitted");
+    expect(insights.attention[0].risk.score).toBeGreaterThanOrEqual(insights.attention.at(-1)!.risk.score);
+    const arrays = insights.modules.findIndex(m => m.id === id(w.mod));
+    expect(lee.mastery[arrays]).toMatchObject({ attempted: 0, approved: 0, level: "none" });
+    expect(lee.mastery[arrays].assigned).toBeGreaterThanOrEqual(4);
+    // A student from another cohort never leaks in, even with a submission filed under this one.
+    expect(insights.students.some(s => s.id === w.ids.bea)).toBe(false);
+    expect(insights.cohortRubric.complexity).toBeUndefined();
+    await Submission.deleteMany({ studentId: w.ids.bea, cohortId: w.alpha._id });
+  });
+});
+
+describe("module materials", () => {
+  const video = { type: "VIDEO", title: "Two pointers explained", url: "https://youtu.be/dQw4w9WgXcQ" };
+  it("lets staff add notes, videos and practice questions, and nobody else", async () => {
+    const { POST } = await import("@/app/api/modules/[id]/materials/route");
+    const mod = id(w.mod);
+    expect((await call(POST, { as: w.tokens.sam, id: mod, body: video })).status).toBe(403);
+    expect((await call(POST, { as: w.tokens.outsider, id: mod, body: video })).status).toBe(404);
+    expect((await call(POST, { as: w.tokens.teacher, id: mod, body: { ...video, url: "https://vimeo.com/1" } })).status).toBe(400);
+    expect((await call(POST, { as: w.tokens.teacher, id: mod, body: { type: "NOTE", title: "No source" } })).status).toBe(400);
+    const added = await call(POST, { as: w.tokens.teacher, id: mod, body: video });
+    expect(added.status).toBe(201);
+    expect(added.data.videos[0]).toMatchObject({ title: "Two pointers explained", youtubeId: "dQw4w9WgXcQ" });
+    expect((await call(POST, { as: w.tokens.teacher, id: mod, body: video })).status).toBe(409);
+    expect((await call(POST, { as: w.tokens.admin, id: mod, body: { type: "NOTE", title: "Reading list", url: "https://example.com/notes" } })).data.notes).toHaveLength(1);
+    const practice = await call(POST, { as: w.tokens.teacher, id: mod, body: { type: "PRACTICE", title: "Container With Most Water", difficulty: "MEDIUM" } });
+    expect(practice.data.practice[0]).toMatchObject({ title: "Container With Most Water", difficulty: "MEDIUM" });
+  });
+  it("opens an uploaded note to every student in the institution, until it is removed", async () => {
+    const { Upload } = await import("@/lib/models");
+    const { objectStore } = await import("@/lib/storage");
+    const materials = await import("@/app/api/modules/[id]/materials/route");
+    const files = await import("@/app/api/files/[id]/route");
+    const key = `${w.institutionId}/module-note-test`;
+    await objectStore().put(key, Buffer.from("class notes"), "text/plain");
+    const upload = await Upload.create({ institutionId: w.institutionId, ownerId: w.ids.teacher, kind: "RESOURCE", key, filename: "notes.txt", contentType: "text/plain", size: 11 });
+    // Before it is attached to a module, a student cannot read a staff upload.
+    expect((await call(files.GET, { as: w.tokens.bea, id: id(upload) })).status).toBe(404);
+    const added = await call(materials.POST, { as: w.tokens.teacher, id: id(w.mod), body: { type: "NOTE", title: "Class notes", uploadId: id(upload) } });
+    const note = added.data.notes.find((n: { title: string }) => n.title === "Class notes");
+    expect(note).toMatchObject({ kind: "FILE", url: `/api/files/${id(upload)}` });
+    // Modules belong to the institution, so students of any cohort and other staff can open the file; outsiders cannot.
+    for (const who of [w.tokens.sam, w.tokens.bea, w.tokens.betaTeacher]) expect((await call(files.GET, { as: who, id: id(upload) })).status).toBe(200);
+    expect((await call(files.GET, { as: w.tokens.outsider, id: id(upload) })).status).toBe(404);
+    const removed = await call(materials.DELETE, { as: w.tokens.teacher, id: id(w.mod), query: { type: "NOTE", item: note._id } });
+    expect(removed.data.notes.some((n: { title: string }) => n.title === "Class notes")).toBe(false);
+    expect((await call(files.GET, { as: w.tokens.bea, id: id(upload) })).status).toBe(404);
+    expect((await call(materials.DELETE, { as: w.tokens.sam, id: id(w.mod), query: { type: "NOTE", item: note._id } })).status).toBe(403);
+  });
+});
+
+describe("pdf notes", () => {
+  it("serves PDFs so this site can show them in a frame, and keeps other files sandboxed", async () => {
+    const { Upload } = await import("@/lib/models");
+    const { objectStore } = await import("@/lib/storage");
+    const files = await import("@/app/api/files/[id]/route");
+    const make = async (name: string, contentType: string, body: string) => {
+      const key = `${w.institutionId}/${name}`;
+      await objectStore().put(key, Buffer.from(body), contentType);
+      return Upload.create({ institutionId: w.institutionId, ownerId: w.ids.teacher, moduleId: w.mod._id, kind: "RESOURCE", key, filename: name, contentType, size: body.length });
+    };
+    const pdf = await call(files.GET, { as: w.tokens.sam, id: id(await make("notes.pdf", "application/pdf", "%PDF-1.4 test")) });
+    expect(pdf.status).toBe(200);
+    expect(pdf.headers.get("content-security-policy")).toBe("frame-ancestors 'self'");
+    expect(pdf.headers.get("content-disposition")).toContain("inline");
+    expect(pdf.headers.get("x-content-type-options")).toBe("nosniff");
+    const text = await call(files.GET, { as: w.tokens.sam, id: id(await make("notes.txt", "text/plain", "hello")) });
+    expect(text.headers.get("content-security-policy")).toContain("sandbox");
+  });
+  it("rejects a file that claims to be a PDF but is not", async () => {
+    const { POST } = await import("@/app/api/uploads/route");
+    const { NextRequest } = await import("next/server");
+    const send = async (body: string) => {
+      const form = new FormData();
+      form.set("kind", "RESOURCE");
+      form.set("file", new File([body], "notes.pdf", { type: "application/pdf" }));
+      return POST(new NextRequest("http://localhost/api/uploads", { method: "POST", headers: { cookie: `cohortly_session=${w.tokens.teacher}` }, body: form }), {} as never);
+    };
+    expect((await send("<html><script>alert(1)</script></html>")).status).toBe(415);
+    expect((await send("%PDF-1.4\n%real enough")).status).toBe(201);
+  });
+});

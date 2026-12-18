@@ -1,10 +1,13 @@
+import { redirect } from "next/navigation";
+import Link from "next/link";
 import { LockKeyhole, CircleCheck } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Modal } from "@/components/modal";
 import { ApiForm } from "@/components/api-form";
 import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
-import { Module } from "@/lib/models";
+import { Module, Practice } from "@/lib/models";
+import { ActionButton } from "@/components/action-button";
 import { eligibility } from "@/lib/services";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +32,8 @@ function ModuleFields({ module: m, nextOrder }: { module?: Row; nextOrder?: numb
 }
 
 export default async function Curriculum() {
-  const me = (await currentUser())!;
+  const me = await currentUser();
+  if (!me) redirect("/login");
   await connectDb();
   const student = me.role === "STUDENT";
   // Admins and instructors both shape the curriculum; every change is recorded in the audit log.
@@ -37,12 +41,13 @@ export default async function Curriculum() {
   const modules: Row[] = student
     ? await eligibility(me.id, me.institutionId)
     : await Module.find({ institutionId: me.institutionId }).sort({ order: 1 }).lean();
+  const pool: { _id: unknown; title: string; url?: string; difficulty: string }[] = admin ? await Practice.find({ institutionId: me.institutionId }).sort({ createdAt: 1, _id: 1 }).lean() : [];
   const nextOrder = modules.reduce((max, m) => Math.max(max, m.order), 0) + 1;
   return (
     <>
       <PageHeader
         title="Curriculum"
-        subtitle="A progressive path through core DSA patterns"
+        subtitle={student ? "Work through the modules in order. Open one for its notes, videos, practice and assignments." : "The modules students work through in order. Open one to add notes, videos and practice questions."}
         action={admin ? (
           <Modal label="Add module" title="Add module">
             <ApiForm action="/api/modules" submitLabel="Add module" success="Module added"><ModuleFields nextOrder={nextOrder} /></ApiForm>
@@ -55,7 +60,7 @@ export default async function Curriculum() {
           const target = Math.max(1, m.minimumVerified ?? 1);
           const verified = m.verified ?? 0;
           return (
-            <article className="panel" key={String(m._id)} style={{ opacity: m.unlocked === false ? 0.65 : 1 }}>
+            <article className="panel module-card" key={String(m._id)} style={{ opacity: m.unlocked === false ? 0.8 : 1 }}>
               <div className="panel-head">
                 <span className="actions"><span className="pill">Module {m.order}</span>{m.status === "DRAFT" && <span className="pill grey">draft</span>}</span>
                 {m.unlocked === false ? <LockKeyhole size={18} aria-label="Locked" /> : m.complete ? <CircleCheck size={20} color="#14805d" aria-label="Complete" /> : null}
@@ -65,21 +70,53 @@ export default async function Curriculum() {
                   </Modal>
                 )}
               </div>
-              <h2>{m.name}</h2>
+              <h2><Link className="row-link" href={`/curriculum/${m._id}`}>{m.name}</Link></h2>
               <p style={{ color: "var(--muted)", fontSize: 13, lineHeight: 1.6 }}>{m.description}</p>
               {m.objectives?.length ? <ul className="prose" style={{ paddingLeft: 18 }}>{m.objectives.map(o => <li key={o}>{o}</li>)}</ul> : null}
               {student ? (
                 <div className="progress-row">
-                  <div className="progress-meta"><span>Verified problems</span><strong>{verified}/{target}</strong></div>
+                  <div className="progress-meta"><span>Approved solutions</span><strong>{verified}/{target}</strong></div>
                   <div className="track"><span style={{ width: `${Math.min(100, (verified / target) * 100)}%` }} /></div>
                 </div>
               ) : (
-                <p className="metric-note">{target} verified problems required to complete</p>
+                <p className="metric-note">{target} approved {target === 1 ? "solution" : "solutions"} needed to complete</p>
               )}
+              <p className="module-open"><Link className="button secondary small" href={`/curriculum/${m._id}`}>{student ? "Open module" : "Notes, videos and practice"}</Link></p>
             </article>
           );
         })}
       </div>
+      {admin && (
+        <section className="panel" style={{ marginTop: 16 }}>
+          <div className="panel-head">
+            <h2>Daily problems</h2>
+            <Modal label="Add problem" title="Add a daily problem">
+              <ApiForm action="/api/practice" submitLabel="Add problem" success="Added to the daily pool">
+                <label className="field">Title<input name="title" minLength={2} maxLength={120} required placeholder="Valid Parentheses" /></label>
+                <label className="field">Link <span className="optional">optional, for example a LeetCode problem page</span><input name="url" type="url" placeholder="https://leetcode.com/problems/valid-parentheses/" /></label>
+                <label className="field">Difficulty
+                  <select name="difficulty" defaultValue="EASY"><option value="EASY">Easy</option><option value="MEDIUM">Medium</option><option value="HARD">Hard</option></select>
+                </label>
+              </ApiForm>
+            </Modal>
+          </div>
+          <p className="prose" style={{ marginTop: 0 }}>Each cohort gets one of these a day, in order, and the list repeats when it runs out. Students mark it solved themselves for a little XP; it does not affect marks or leaderboard points.</p>
+          {pool.length ? (
+            <div className="table-wrap"><table>
+              <thead><tr><th>Problem</th><th>Difficulty</th><th><span className="sr-only">Actions</span></th></tr></thead>
+              <tbody>
+                {pool.map(p => (
+                  <tr key={String(p._id)}>
+                    <td>{p.url ? <a className="row-link" href={p.url} target="_blank" rel="noreferrer">{p.title}</a> : p.title}</td>
+                    <td><span className={`pill ${p.difficulty === "EASY" ? "" : p.difficulty === "MEDIUM" ? "amber" : "red"}`}>{p.difficulty.toLowerCase()}</span></td>
+                    <td style={{ textAlign: "right" }}><ActionButton action={`/api/practice/${p._id}`} method="DELETE" label="Remove" className="plain-button link" confirm={`Remove "${p.title}" from the daily pool?`} success="Removed" /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table></div>
+          ) : <div className="empty">No daily problems yet. Add five or more so students get a fresh one each day.</div>}
+        </section>
+      )}
     </>
   );
 }

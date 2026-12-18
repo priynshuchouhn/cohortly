@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import Link from "next/link";
 import { format } from "date-fns";
 import { PageHeader } from "@/components/page-header";
@@ -21,7 +22,8 @@ type Mine = { _id: unknown; assignmentId: unknown; problemId: unknown; status: s
 
 
 export default async function Assignments() {
-  const me = (await currentUser())!;
+  const me = await currentUser();
+  if (!me) redirect("/login");
   const student = me.role === "STUDENT";
   await connectDb();
   const cohortIds = await staffCohortIds(me);

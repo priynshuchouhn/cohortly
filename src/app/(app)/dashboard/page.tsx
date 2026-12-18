@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { format } from "date-fns";
 import Link from "next/link";
 import { currentUser } from "@/lib/auth";
@@ -6,6 +7,10 @@ import { ArrowRight, CalendarCheck, CircleCheck, ClipboardCheck, ListChecks, Mes
 import { PageHeader } from "@/components/page-header";
 import { LocalTime } from "@/components/date-time-input";
 import { nextSteps, type Step } from "@/lib/next-steps";
+import { DailyCard } from "@/components/daily-card";
+import { Celebrate } from "@/components/celebrate";
+import { dailyProblem } from "@/lib/fun";
+import { studentProgress } from "@/lib/engage";
 
 const ICONS: Record<Step["icon"], typeof QrCode> = { checkin: QrCode, fix: MessageSquareWarning, review: ClipboardCheck, solve: ListChecks, attendance: CalendarCheck, absence: UserX, setup: Rocket };
 
@@ -40,9 +45,12 @@ function greeting() {
 }
 
 export default async function Dashboard() {
-  const user = (await currentUser())!;
+  const user = await currentUser();
+  if (!user) redirect("/login");
   const student = user.role === "STUDENT";
   const steps = await nextSteps(user);
+  const [daily, progress] = await Promise.all([dailyProblem(user), student ? studentProgress(user.institutionId, user.id) : null]);
+  const level = progress?.summary.level;
   const [learner, staff, modules] = await Promise.all([
     student ? studentDashboard(user) : null,
     student ? null : staffDashboard(user),
@@ -71,7 +79,23 @@ export default async function Dashboard() {
       ) : (
         <div className="all-clear"><CircleCheck aria-hidden="true" />{student ? "You are all caught up. Nothing needs your attention right now." : "Nothing is waiting on you right now."}</div>
       )}
-      <h2 className="section-title">At a glance</h2>
+      {daily && student && <DailyCard daily={daily} canSolve />}
+      {level && progress && (
+        <>
+          <Celebrate scope={`progress:${user.id}`} achievements={[...progress.badges.map(b => ({ key: `badge:${b.key}`, message: `New badge: ${b.label}` })), { key: `level:${level.number}`, message: `Level ${level.number}: ${level.name}` }]} />
+          <Link href="/progress" aria-label={`Level ${level.number}, ${level.name}. Open my progress`} style={{ display: "block" }}>
+          <div className="level-card">
+            <div className="level-badge"><span><small>Level</small>{level.number}</span></div>
+            <div className="level-body">
+              <strong>{level.name}</strong>
+              <div className="track" role="progressbar" aria-valuenow={Math.round(level.progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Progress to the next level"><span style={{ width: `${Math.round(level.progress * 100)}%` }} /></div>
+              <div className="progress-meta"><span>{level.xp} XP</span><span>{level.next ? `${level.next - level.xp} XP to ${level.nextName}` : "Top level reached"}</span></div>
+            </div>
+          </div>
+          </Link>
+        </>
+      )}
+      <h2 className="section-title" style={{ marginTop: 6 }}>At a glance</h2>
       <section className="grid metrics">
         {learner ? (
           <>

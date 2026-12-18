@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
 import { ApiForm } from "@/components/api-form";
 import { ActionButton } from "@/components/action-button";
@@ -17,7 +17,8 @@ export const dynamic = "force-dynamic";
 type Extension = { studentId: unknown; deadline?: Date; reason?: string };
 
 export default async function AssignmentDetail({ params }: { params: Promise<{ id: string }> }) {
-  const me = (await currentUser())!;
+  const me = await currentUser();
+  if (!me) redirect("/login");
   const { id } = await params;
   if (!objectId.safeParse(id).success) notFound();
   await connectDb();

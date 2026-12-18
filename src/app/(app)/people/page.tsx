@@ -25,7 +25,8 @@ const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) 
 
 export default async function People({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
-  const me = (await currentUser())!;
+  const me = await currentUser();
+  if (!me) redirect("/login");
   if (me.role === "STUDENT") redirect("/dashboard");
   const admin = me.role === "ADMIN";
   await connectDb();

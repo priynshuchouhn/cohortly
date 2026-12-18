@@ -16,9 +16,10 @@ export const GET = route<IdContext>(async (req, ctx) => {
   const cohort = upload.cohortId ? String(upload.cohortId) : null;
   if (user.role === "STUDENT") {
     // Students read their own recordings and the resources published to their cohort.
-    const allowed = owner || (upload.kind === "RESOURCE" && cohort !== null && cohort === user.cohortId);
+    // Notes attached to a curriculum module are open to the whole institution.
+    const allowed = owner || (upload.kind === "RESOURCE" && (Boolean(upload.moduleId) || (cohort !== null && cohort === user.cohortId)));
     if (!allowed) throw missing;
-  } else if (!owner) {
+  } else if (!owner && !upload.moduleId) {
     const cohorts = await staffCohortIds(user);
     if (cohorts && (!cohort || !cohorts.includes(cohort))) throw missing;
   }
@@ -33,7 +34,8 @@ export const GET = route<IdContext>(async (req, ctx) => {
       "content-length": String(data.length),
       "content-disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${name}`,
       "x-content-type-options": "nosniff",
-      "content-security-policy": "default-src 'none'; sandbox",
+      // Browsers refuse to run their PDF viewer inside a sandbox, so PDFs are instead limited to being framed by this site only.
+      "content-security-policy": upload.contentType === "application/pdf" ? "frame-ancestors 'self'" : "default-src 'none'; sandbox",
       "cache-control": "private, max-age=300",
     },
   });

@@ -8,6 +8,8 @@ import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { Cohort } from "@/lib/models";
 import { cohortReport } from "@/lib/reports";
+import { cohortInsights } from "@/lib/insights";
+import { AttentionList, MasteryGrid, RiskPill, RubricTable } from "@/components/insights";
 import { staffCohortIds } from "@/lib/services";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +17,8 @@ export const dynamic = "force-dynamic";
 const percent = (value: number | null) => (value === null ? "—" : `${Math.round(value * 100)}%`);
 
 export default async function Analytics({ searchParams }: { searchParams: Promise<{ cohort?: string }> }) {
-  const me = (await currentUser())!;
+  const me = await currentUser();
+  if (!me) redirect("/login");
   if (me.role === "STUDENT") redirect("/dashboard");
   await connectDb();
   const ids = await staffCohortIds(me);
@@ -27,10 +30,11 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
     return <><PageHeader title="Program analytics" subtitle="Evidence from attendance, submissions, and verified progress" /><div className="panel empty">No cohorts to analyse yet.</div></>;
   }
   const cohortId = String(cohort._id);
-  const report = await cohortReport(me.institutionId, cohortId);
+  const [report, insights] = await Promise.all([cohortReport(me.institutionId, cohortId), cohortInsights(me.institutionId, cohortId)]);
+  const riskOf = new Map(insights.students.map(s => [s.id, s.risk]));
+  const rank = { high: 0, watch: 1, ok: 2 };
   const rated = report.students.filter(s => s.attendanceRate !== null);
   const averageAttendance = rated.length ? rated.reduce((n, s) => n + s.attendanceRate!, 0) / rated.length : null;
-  const atRisk = report.students.filter(s => s.atRisk);
   const totalSubmissions = Object.values(report.statusCounts).reduce((a, b) => a + b, 0);
   const statuses = Object.entries(report.statusCounts).map(([status, count]) => ({ status: status.toLowerCase().replaceAll("_", " "), count })).sort((a, b) => b.count - a.count);
   const sessions = report.sessions.map(s => ({ label: format(new Date(s.startsAt), "d MMM"), title: s.title, rate: s.rate }));
@@ -55,8 +59,14 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
         <div className="metric"><span className="metric-label">Students</span><strong className="metric-value">{report.students.length}</strong><span className="metric-note">Active in this cohort</span></div>
         <div className="metric"><span className="metric-label">Average attendance</span><strong className="metric-value">{percent(averageAttendance)}</strong><span className="metric-note">Across {report.sessions.length} past sessions</span></div>
         <div className="metric"><span className="metric-label">Submissions</span><strong className="metric-value">{totalSubmissions}</strong><span className="metric-note">{report.statusCounts.APPROVED ?? 0} approved</span></div>
-        <div className="metric"><span className="metric-label">Need support</span><strong className="metric-value">{atRisk.length}</strong><span className="metric-note">Low attendance or no verified work</span></div>
+        <div className="metric"><span className="metric-label">Need support</span><strong className="metric-value">{insights.attention.length}</strong><span className="metric-note"><a className="link" href="#attention">See who and why</a></span></div>
       </section>
+      <nav className="chips" aria-label="On this page"><a href="#attention">Who needs attention</a><a href="#mastery">Topic mastery</a><a href="#rubric">Rubric breakdown</a><a href="#students">All students</a></nav>
+      <div className="grid" style={{ gap: 16, marginBottom: 16 }}>
+        <AttentionList students={insights.attention} total={insights.students.length} />
+        <MasteryGrid students={insights.students} modules={insights.modules} />
+        <RubricTable students={insights.students} criteria={insights.criteria} cohort={insights.cohortRubric} />
+      </div>
       <section className="grid dashboard-grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(320px,1fr))", marginBottom: 18 }}>
         <div className="panel">
           <div className="panel-head"><h2>Attendance by session</h2></div>
@@ -67,11 +77,11 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
           {statuses.length ? <StatusChart data={statuses} /> : <div className="empty">No submissions yet.</div>}
         </div>
       </section>
-      <div className="table-wrap">
+      <div className="table-wrap" id="students">
         <table>
           <thead><tr><th>Student</th><th>Attendance</th><th>Approved</th><th>Points</th><th>Awaiting review</th><th>Needs changes</th><th>How they are doing</th></tr></thead>
           <tbody>
-            {report.students.length ? [...report.students].sort((a, b) => Number(b.atRisk) - Number(a.atRisk) || a.name.localeCompare(b.name)).map(s => (
+            {report.students.length ? [...report.students].sort((a, b) => rank[riskOf.get(a.id)?.level ?? "ok"] - rank[riskOf.get(b.id)?.level ?? "ok"] || a.name.localeCompare(b.name)).map(s => (
               <tr key={s.id}>
                 <td><strong><Link className="row-link" href={`/students/${s.id}`}>{s.name}</Link></strong><br /><span className="metric-note">{s.email}</span></td>
                 <td>{percent(s.attendanceRate)}<span className="metric-note"> · {s.attended}/{s.sessionsHeld}</span></td>
@@ -79,7 +89,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
                 <td>{s.points}</td>
                 <td>{s.waiting}</td>
                 <td>{s.needsChanges}</td>
-                <td>{s.atRisk ? <span className="pill amber" title={s.reasons.join("; ")}>{s.reasons.join("; ")}</span> : <span className="pill">On track</span>}</td>
+                <td><RiskPill level={riskOf.get(s.id)?.level ?? "ok"} /></td>
               </tr>
             )) : <tr><td colSpan={7} className="empty">No active students in this cohort.</td></tr>}
           </tbody>
