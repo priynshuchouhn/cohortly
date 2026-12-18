@@ -59,5 +59,47 @@ export async function sendReminders(now = new Date()) {
       sent += 1;
     }
   }
+  sent += await sendWeeklyDigests(now);
+  return sent;
+}
+
+/**
+ * Once a week (from Monday, UTC), each instructor and admin gets a short summary of their cohorts:
+ * who needs attention, whose activity is rising or falling, and what is waiting on them.
+ */
+export async function sendWeeklyDigests(now = new Date()) {
+  const { weekIndex } = await import("./engage");
+  const { cohortInsights } = await import("./insights");
+  const { staffCohortIds } = await import("./services");
+  const { listDoubts } = await import("./doubts");
+  const week = weekIndex(now);
+  let sent = 0;
+  const staff = await User.find({ role: { $in: ["ADMIN", "INSTRUCTOR"] }, status: "ACTIVE" }).select("institutionId role cohortId name").lean();
+  for (const person of staff) {
+    if (!(await firstTime(`digest:${person._id}:${week}`))) continue;
+    const user = { id: String(person._id), institutionId: String(person.institutionId), role: person.role, cohortId: person.cohortId ? String(person.cohortId) : undefined, name: person.name } as Parameters<typeof staffCohortIds>[0];
+    const allowed = await staffCohortIds(user);
+    const cohorts = await Cohort.find({ institutionId: person.institutionId, status: "ACTIVE", ...(allowed ? { _id: { $in: allowed } } : {}) }).select("name").limit(8).lean();
+    if (!cohorts.length) continue;
+    const lines: string[] = [];
+    for (const cohort of cohorts) {
+      const insight = await cohortInsights(String(person.institutionId), String(cohort._id), now.getTime());
+      if (!insight.students.length) continue;
+      const names = (list: { name: string }[]) => list.slice(0, 5).map(s => s.name).join(", ") + (list.length > 5 ? ` and ${list.length - 5} more` : "");
+      const falling = insight.students.filter(s => s.behaviour.trend.direction === "down");
+      const rising = insight.students.filter(s => s.behaviour.trend.direction === "up");
+      lines.push(`${cohort.name}:`);
+      lines.push(insight.attention.length ? `- Needs attention: ${names(insight.attention)}` : "- Everyone is on track");
+      if (falling.length) lines.push(`- Activity falling: ${names(falling)}`);
+      if (rising.length) lines.push(`- Activity rising: ${names(rising)}`);
+    }
+    if (!lines.length) continue;
+    const waiting = await Submission.countDocuments({ institutionId: person.institutionId, status: { $in: WAITING }, ...(allowed ? { cohortId: { $in: allowed } } : {}) });
+    const doubts = (await listDoubts(user, 200)).filter(d => d.open).length;
+    if (waiting) lines.push(`${waiting} ${waiting === 1 ? "submission is" : "submissions are"} waiting for review.`);
+    if (doubts) lines.push(`${doubts} ${doubts === 1 ? "doubt is" : "doubts are"} waiting for an answer.`);
+    await notify([person._id], { type: "DIGEST", title: "Your weekly cohort summary", message: lines.join("\n"), link: "/analytics" });
+    sent += 1;
+  }
   return sent;
 }

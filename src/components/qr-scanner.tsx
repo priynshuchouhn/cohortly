@@ -2,7 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import jsQR from "jsqr";
+import { SwitchCamera } from "lucide-react";
 import { MarkAttendance } from "./mark-attendance";
+
+type Facing = "environment" | "user";
+const FACING_KEY = "cohortly:camera";
 
 type State = "idle" | "starting" | "scanning" | "denied" | "unavailable";
 
@@ -17,12 +21,17 @@ function tokenFrom(text: string) {
   }
 }
 
-/** Opens the camera, reads the instructor's QR code and checks the student in without leaving the app. */
+/** Opens the camera straight away, reads the instructor's QR code and checks the student in without leaving the app. */
 export function QrScanner() {
   const video = useRef<HTMLVideoElement>(null);
-  const [state, setState] = useState<State>("idle");
+  // The camera opens as soon as the page does; the browser asks for permission the first time.
+  const [state, setState] = useState<State>("starting");
   const [token, setToken] = useState<string | null>(null);
   const [hint, setHint] = useState("");
+  // "environment" is the rear camera, "user" the front one. The last choice is remembered on this device.
+  const [facing, setFacing] = useState<Facing>("environment");
+  const [cameras, setCameras] = useState(1);
+  const restored = useRef(false);
 
   useEffect(() => {
     if (state !== "starting" && state !== "scanning") return;
@@ -53,11 +62,18 @@ export function QrScanner() {
 
     (async () => {
       if (!navigator.mediaDevices?.getUserMedia) return setState("unavailable");
+      if (!restored.current) {
+        restored.current = true;
+        // Changing the side restarts this effect, so stop here and let that run open the camera.
+        if (localStorage.getItem(FACING_KEY) === "user" && facing !== "user") return setFacing("user");
+      }
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing } }, audio: false });
         if (stopped) return stream.getTracks().forEach(t => t.stop());
         if (video.current) { video.current.srcObject = stream; await video.current.play().catch(() => {}); }
         setState("scanning");
+        // Device names are only readable once access is granted, so count cameras here.
+        navigator.mediaDevices.enumerateDevices().then(all => { if (!stopped) setCameras(all.filter(d => d.kind === "videoinput").length); }).catch(() => {});
         frame = requestAnimationFrame(tick);
       } catch (error) {
         setState((error as DOMException)?.name === "NotAllowedError" ? "denied" : "unavailable");
@@ -69,9 +85,9 @@ export function QrScanner() {
       cancelAnimationFrame(frame);
       stream?.getTracks().forEach(t => t.stop());
     };
-    // The camera starts once per press of the button; moving to "scanning" must not restart it.
+    // The camera starts once per page open or press of the button; moving to "scanning" must not restart it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state === "starting" || state === "scanning"]);
+  }, [state === "starting" || state === "scanning", facing]);
 
   if (token) {
     return (
@@ -87,9 +103,16 @@ export function QrScanner() {
     <div className="panel scanner">
       {live ? (
         <>
-          <div className="scanner-view"><video ref={video} playsInline muted aria-label="Camera view" /><span className="scanner-frame" aria-hidden="true" /></div>
+          <div className="scanner-view"><video ref={video} playsInline muted aria-label="Camera view" className={facing === "user" ? "mirrored" : undefined} /><span className="scanner-frame" aria-hidden="true" /></div>
           <p className="prose" role="status" style={{ margin: 0, textAlign: "center" }}>{hint || (state === "starting" ? "Starting the camera…" : "Hold the code on the classroom screen inside the frame.")}</p>
-          <button type="button" className="button secondary" onClick={() => setState("idle")}>Stop camera</button>
+          <div className="scanner-actions">
+            {cameras > 1 && (
+              <button type="button" className="button secondary" onClick={() => { const next: Facing = facing === "user" ? "environment" : "user"; localStorage.setItem(FACING_KEY, next); setHint(""); setFacing(next); }}>
+                <SwitchCamera aria-hidden="true" />{facing === "user" ? "Use rear camera" : "Use front camera"}
+              </button>
+            )}
+            <button type="button" className="button secondary" onClick={() => setState("idle")}>Stop camera</button>
+          </div>
         </>
       ) : (
         <>

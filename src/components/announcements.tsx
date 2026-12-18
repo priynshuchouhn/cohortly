@@ -24,8 +24,8 @@ export function Announcements({ items, viewer, cohorts }: Props) {
                   {viewer.role === "ADMIN" && <option value="">Everyone in the institution</option>}
                 </select>
               </label>
-              <label className="field">Title<input name="title" minLength={3} maxLength={120} required placeholder="No class this Friday" /></label>
-              <label className="field">Message<textarea name="body" rows={4} minLength={3} maxLength={4000} required /></label>
+              <label className="field"><span>Title<b className="req" aria-hidden="true">*</b></span><input name="title" minLength={3} maxLength={120} required placeholder="No class this Friday" /></label>
+              <label className="field"><span>Message<b className="req" aria-hidden="true">*</b></span><textarea name="body" rows={4} minLength={3} maxLength={4000} required /></label>
               <label className="check"><input type="checkbox" name="pinned" /> Pin to the top</label>
               <p className="metric-note" style={{ margin: 0 }}>Students also get this in their inbox, and by email if they have that on.</p>
             </ApiForm>

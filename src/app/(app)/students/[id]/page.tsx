@@ -6,8 +6,11 @@ import { connectDb } from "@/lib/db";
 import { User } from "@/lib/models";
 import { studentProgress } from "@/lib/engage";
 import { cohortInsights } from "@/lib/insights";
-import { StudentInsightPanel } from "@/components/insights";
+import { HabitsPanel, StudentInsightPanel, Timeline } from "@/components/insights";
+import { studentTimeline } from "@/lib/activity";
 import { peopleScope } from "@/lib/services";
+import { PatternTable } from "@/components/patterns";
+import { patternStats } from "@/lib/learn";
 import { objectId } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +37,9 @@ export default async function StudentProgress({ params }: { params: Promise<{ id
         back={{ href: "/people", label: "People" }}
       />
       {insight && insights && <StudentInsightPanel student={insight} criteria={insights.criteria} cohort={insights.cohortRubric} />}
+      {insight && <HabitsPanel student={insight} />}
+      <Timeline events={await studentTimeline(me.institutionId, id)} />
+      <PatternTable rows={await patternStats(me.institutionId, person?.cohortId, id)} />
       <ProgressView data={data} />
     </>
   );

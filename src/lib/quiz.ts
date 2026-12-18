@@ -119,7 +119,7 @@ export async function submitQuiz(user: SessionUser, id: string, input: z.infer<t
   const overtime = !!deadline && Date.now() > deadline.getTime() + GRACE_SECONDS * 1000;
   const answers = quiz.questions.map((_, i) => (overtime ? -1 : input.answers[i] ?? -1));
   const { score, total } = gradeQuiz(quiz.questions, answers);
-  attempt.set({ answers, score, total, overtime, submittedAt: new Date() });
+  attempt.set({ answers, confidence: quiz.questions.map((_, i) => input.confidence?.[i] ?? -1), score, total, overtime, submittedAt: new Date() });
   await attempt.save();
   return { score, total, overtime };
 }

@@ -6,7 +6,7 @@ import { toast } from "sonner";
 type Props = {
   /** API path the form sends JSON to. */
   action: string;
-  method?: "POST" | "PATCH";
+  method?: "POST" | "PATCH" | "PUT";
   submitLabel: string;
   /** Toast shown when the request succeeds. */
   success: string;
@@ -39,6 +39,8 @@ export function ApiForm({ action, method = "POST", submitLabel, success, redirec
     for (const el of Array.from(form.elements) as (HTMLInputElement | HTMLSelectElement)[]) {
       if (!el.name || el.type === "file") continue;
       if (el instanceof HTMLInputElement && el.type === "checkbox") { put(el.name, el.checked); continue; }
+      // Only the chosen radio in a group counts.
+      if (el instanceof HTMLInputElement && el.type === "radio" && !el.checked) continue;
       if (el instanceof HTMLSelectElement && el.multiple) { put(el.name, Array.from(el.selectedOptions, o => (el.dataset.number !== undefined ? Number(o.value) : o.value))); continue; }
       // data-lines turns a textarea into a list, one entry per line.
       if (el.dataset.lines !== undefined) { put(el.name, el.value.split("\n").map(line => line.trim()).filter(Boolean)); continue; }

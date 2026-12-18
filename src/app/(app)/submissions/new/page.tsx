@@ -10,6 +10,9 @@ import { objectId } from "@/lib/validation";
 
 import { submissionWindow } from "@/lib/services";
 import { getSettings } from "@/lib/settings";
+import { logActivity } from "@/lib/activity";
+import { hintState } from "@/lib/learn";
+import { HintLadder } from "@/components/hint-ladder";
 export const dynamic = "force-dynamic";
 
 export default async function NewSubmission({ searchParams }: { searchParams: Promise<{ assignment?: string; problem?: string }> }) {
@@ -26,6 +29,9 @@ export default async function NewSubmission({ searchParams }: { searchParams: Pr
   const existing = await Submission.exists({ assignmentId, problemId, studentId: me.id });
   if (existing) redirect(`/submissions/${existing._id}`);
 
+  // The first time a student opens a problem is kept, so the time they spent on it can be seen later.
+  await logActivity(me, { type: "PROBLEM_OPEN", label: problem.title, link: `/submissions/new?assignment=${assignmentId}&problem=${problemId}`, refId: `${assignmentId}:${problemId}`, once: true });
+  const hints = await hintState(me, assignmentId!, problemId!);
   const settings = await getSettings(me.institutionId);
   const window = submissionWindow(assignment, me.id, settings.lateSubmissionDays);
   if (!window.open) redirect(`/assignments/${assignmentId}`);
@@ -37,6 +43,7 @@ export default async function NewSubmission({ searchParams }: { searchParams: Pr
         {window.late && <p className="error" style={{ margin: "0 0 16px" }}>The deadline has passed. This will be marked late{settings.latePenaltyPercent ? ` and earn ${settings.latePenaltyPercent}% fewer points` : ""}.</p>}
         {assignment.instructions && <p className="prose" style={{ marginTop: 0, marginBottom: 16 }}>{assignment.instructions}</p>}
         {problem.url && <p style={{ marginTop: 0 }}><a className="link" href={problem.url} target="_blank" rel="noreferrer">Open the problem statement</a></p>}
+        <HintLadder assignmentId={assignmentId!} problemId={problemId!} total={hints.total} revealed={hints.revealed} />
         <ApiForm action="/api/submissions" submitLabel="Submit for review" success="Submitted for review" redirectTo="/submissions">
           <SolutionFields assignmentId={assignmentId!} problemId={problemId!} audioRequired={assignment.audioRequired} kind={problem.kind ?? "CODE"} />
         </ApiForm>

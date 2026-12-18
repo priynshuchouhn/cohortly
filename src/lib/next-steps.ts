@@ -1,5 +1,5 @@
 import { connectDb } from "./db";
-import { Absence, Assignment, Attendance, Cohort, Module, PeerReview, Practice, Session, Submission, User, Quiz, QuizAttempt } from "./models";
+import { Absence, Assignment, Attendance, Cohort, Module, PeerReview, Practice, Session, Submission, User, Quiz, QuizAttempt, Revision } from "./models";
 import type { SessionUser } from "./auth";
 import { REVIEWABLE, attendanceState, staffCohortIds, submissionScope, submissionWindow } from "./services";
 import { getSettings } from "./settings";
@@ -55,6 +55,8 @@ export async function nextSteps(user: SessionUser): Promise<Step[]> {
       const soon = Boolean(window.deadline && window.deadline.getTime() - now.getTime() < 48 * 3_600_000);
       steps.push({ key: `solve-${a._id}`, icon: "solve", urgent: soon, title: `${a.title}: ${plural(left, "problem")} to solve`, detail: dueText(window.deadline), href: "/assignments", action: "Open" });
     }
+    const revise = await Revision.countDocuments({ studentId: user.id, doneAt: { $exists: false }, dueAt: { $lte: new Date() } });
+    if (revise) steps.push({ key: "revise", icon: "solve", title: `${plural(revise, "problem")} to revise from memory`, detail: "You solved these a while ago. Solving them again now is what makes them stick.", href: "/revision", action: "Revise" });
     const quizzes = await Quiz.find({ institutionId: user.institutionId, cohortId: user.cohortId, status: "PUBLISHED", $or: [{ closesAt: null }, { closesAt: { $gt: new Date() } }] }).select("title timeLimitMinutes questions._id").lean();
     const taken = new Set((await QuizAttempt.find({ studentId: user.id, quizId: { $in: quizzes.map((q: { _id: unknown }) => q._id) }, submittedAt: { $exists: true } }).distinct("quizId")).map(String));
     for (const q of quizzes as { _id: unknown; title: string; timeLimitMinutes?: number; questions: unknown[] }[]) {
@@ -74,6 +76,8 @@ export async function nextSteps(user: SessionUser): Promise<Step[]> {
   for (const s of live.filter(isOpen)) {
     steps.push({ key: `attendance-${s._id}`, icon: "attendance", urgent: true, title: `Take attendance for ${s.title}`, detail: `Happening now${s.location ? ` in ${s.location}` : ""}. Show the code for students to scan.`, href: `/attendance/${s._id}`, action: "Show code" });
   }
+  const doubts = await (await import("./doubts")).openDoubtCount(user);
+  if (doubts > 0) steps.push({ key: "doubts", icon: "review", title: `${plural(doubts, "doubt")} waiting for an answer`, detail: "Students asked and nobody on staff has replied yet.", href: "/doubts", action: "Answer" });
   if (waiting > 0) steps.push({ key: "review", icon: "review", title: `${plural(waiting, "submission")} waiting for your review`, detail: "Students are blocked until their work is evaluated.", href: "/submissions?status=waiting", action: "Start reviewing" });
   const requests = await Absence.find({ sessionId: { $in: managed.map((s: { _id: unknown }) => s._id) }, status: "PENDING" }).select("sessionId").lean();
   const bySession = new Map<string, number>();

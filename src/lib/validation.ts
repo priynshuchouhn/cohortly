@@ -59,6 +59,7 @@ export const submissionSchema = z.object({
   language: z.enum(["JAVA", "CPP", "PYTHON", "JAVASCRIPT"]).optional(),
   code: z.string().max(100_000).optional(),
   link: httpUrl.optional().or(z.literal("")),
+  confidence: z.enum(["GUESSED", "UNSURE", "SURE"]).optional(),
   explanation: z.string().max(10_000).optional(),
   leetcodeUrl: z.string().url().optional().or(z.literal("")),
   audioUploadId: objectId.optional(),
@@ -97,6 +98,8 @@ const problemSchema = z.object({
   difficulty: z.enum(["EASY", "MEDIUM", "HARD"]),
   points: z.number().int().min(0).max(1000).optional(),
   kind: z.enum(["CODE", "LINK", "TEXT"]).default("CODE"),
+  hints: z.array(z.string().trim().min(1).max(600)).max(3).optional(),
+  tags: z.array(z.string().trim().min(1).max(30)).max(5).optional(),
 });
 export const assignmentSchema = z.object({
   cohortId: objectId,
@@ -139,7 +142,8 @@ export const quizPatchSchema = z.object({
   closesAt: z.coerce.date().nullable().optional(),
   status: z.enum(["DRAFT", "PUBLISHED"]).optional(),
 });
-export const quizAnswersSchema = z.object({ answers: z.array(z.number().int().min(-1).max(5)).max(60) });
+// confidence per question: 0 guessed, 1 unsure, 2 sure, -1 not said.
+export const quizAnswersSchema = z.object({ answers: z.array(z.number().int().min(-1).max(5)).max(60), confidence: z.array(z.number().int().min(-1).max(2)).max(60).optional() });
 
 export const announcementSchema = z.object({ cohortId: objectId.optional().or(z.literal("")), title: z.string().trim().min(3).max(120), body: z.string().trim().min(3).max(4000), pinned: z.boolean().optional() });
 

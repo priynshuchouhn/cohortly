@@ -60,12 +60,12 @@ export default async function People({ searchParams }: { searchParams: Promise<P
             {admin && <>
             <Modal label="New cohort" title="New cohort" secondary>
               <ApiForm action="/api/cohorts" submitLabel="Create cohort" success="Cohort created">
-                <label className="field">Name<input name="name" minLength={2} required placeholder="DSA Autumn 2027" /></label>
-                <label className="field">Short code<input name="code" minLength={2} maxLength={12} required placeholder="DSA27B" /></label>
+                <label className="field"><span>Name<b className="req" aria-hidden="true">*</b></span><input name="name" minLength={2} required placeholder="DSA Autumn 2027" /></label>
+                <label className="field"><span>Short code<b className="req" aria-hidden="true">*</b></span><input name="code" minLength={2} maxLength={12} required placeholder="DSA27B" /></label>
                 <label className="field">Course<select name="courseId" defaultValue={String(courses[0]._id)}>{courses.map(k => <option key={String(k._id)} value={String(k._id)}>{k.name}</option>)}</select></label>
                 <div className="form-row">
-                  <label className="field">Starts<input name="startDate" type="date" required /></label>
-                  <label className="field">Ends<input name="endDate" type="date" required /></label>
+                  <label className="field"><span>Starts<b className="req" aria-hidden="true">*</b></span><input name="startDate" type="date" required /></label>
+                  <label className="field"><span>Ends<b className="req" aria-hidden="true">*</b></span><input name="endDate" type="date" required /></label>
                 </div>
               </ApiForm>
             </Modal>
@@ -77,11 +77,10 @@ export default async function People({ searchParams }: { searchParams: Promise<P
                 success="Account created"
                 reveal={{ field: "temporaryPassword", label: "Temporary password", note: "Share this with them privately. It is shown only once, and they must replace it when they first sign in." }}
               >
-                <label className="field">Full name<input name="name" minLength={2} required /></label>
-                <label className="field">Email address<input name="email" type="email" required /></label>
+                <label className="field"><span>Full name<b className="req" aria-hidden="true">*</b></span><input name="name" minLength={2} required /></label>
+                <label className="field"><span>Email address<b className="req" aria-hidden="true">*</b></span><input name="email" type="email" required /></label>
                 <div className="form-row">
-                  <label className="field">Role
-                    <select name="role" defaultValue="STUDENT" required><option value="STUDENT">Student</option><option value="INSTRUCTOR">Instructor</option></select>
+                  <label className="field"><span>Role<b className="req" aria-hidden="true">*</b></span><select name="role" defaultValue="STUDENT" required><option value="STUDENT">Student</option><option value="INSTRUCTOR">Instructor</option></select>
                   </label>
                   <label className="field">Cohort
                     <select name="cohortId" defaultValue="">
@@ -90,7 +89,7 @@ export default async function People({ searchParams }: { searchParams: Promise<P
                     </select>
                   </label>
                 </div>
-                <label className="field">LeetCode username <span className="optional">optional</span><input name="leetcodeUsername" /></label>
+                <label className="field">LeetCode username <input name="leetcodeUsername" /></label>
               </ApiForm>
             </Modal>
             </>}
@@ -115,10 +114,10 @@ export default async function People({ searchParams }: { searchParams: Promise<P
                     <td>
                       <Modal label="Edit" title={`Edit ${c.name}`} link>
                         <ApiForm action={`/api/cohorts/${c._id}`} method="PATCH" submitLabel="Save changes" success="Cohort updated">
-                          <label className="field">Name<input name="name" minLength={2} required defaultValue={c.name} /></label>
+                          <label className="field"><span>Name<b className="req" aria-hidden="true">*</b></span><input name="name" minLength={2} required defaultValue={c.name} /></label>
                           <label className="field">Course<select name="courseId" defaultValue={String(c.courseId ?? courses[0]._id)}>{courses.map(k => <option key={String(k._id)} value={String(k._id)}>{k.name}</option>)}</select></label>
                           <div className="form-row">
-                            <label className="field">Short code<input name="code" minLength={2} maxLength={12} required defaultValue={c.code} /></label>
+                            <label className="field"><span>Short code<b className="req" aria-hidden="true">*</b></span><input name="code" minLength={2} maxLength={12} required defaultValue={c.code} /></label>
                             <label className="field">Status
                               <select name="status" defaultValue={c.status}><option value="UPCOMING">Upcoming</option><option value="ACTIVE">Active</option><option value="COMPLETED">Completed</option></select>
                             </label>
@@ -170,7 +169,7 @@ export default async function People({ searchParams }: { searchParams: Promise<P
                     <td>
                       <Modal label="Edit" title={`Edit ${p.name}`} link>
                         <ApiForm action={`/api/people/${p._id}`} method="PATCH" submitLabel="Save changes" success="Account updated">
-                          <label className="field">Full name<input name="name" minLength={2} required defaultValue={p.name} /></label>
+                          <label className="field"><span>Full name<b className="req" aria-hidden="true">*</b></span><input name="name" minLength={2} required defaultValue={p.name} /></label>
                           <div className="form-row">
                             <label className="field">Cohort
                               <select name="cohortId" data-empty="null" defaultValue={p.cohortId ? String(p.cohortId._id) : ""}>

@@ -33,9 +33,9 @@ export function PasswordForm() {
   return (
     <form className="form" onSubmit={submit}>
       {error && <div className="error" role="alert">{error}</div>}
-      <label className="field">Current password<input name="currentPassword" type="password" autoComplete="current-password" required /></label>
-      <label className="field">New password<input name="newPassword" type="password" autoComplete="new-password" minLength={10} required /></label>
-      <label className="field">Confirm new password<input name="confirmPassword" type="password" autoComplete="new-password" minLength={10} required /></label>
+      <label className="field"><span>Current password<b className="req" aria-hidden="true">*</b></span><input name="currentPassword" type="password" autoComplete="current-password" required /></label>
+      <label className="field"><span>New password<b className="req" aria-hidden="true">*</b></span><input name="newPassword" type="password" autoComplete="new-password" minLength={10} required /></label>
+      <label className="field"><span>Confirm new password<b className="req" aria-hidden="true">*</b></span><input name="confirmPassword" type="password" autoComplete="new-password" minLength={10} required /></label>
       <button className="button" disabled={busy}>{busy ? "Saving…" : "Change password"}</button>
     </form>
   );

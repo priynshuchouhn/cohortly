@@ -55,13 +55,13 @@ export default async function Assignments() {
               <p className="prose" style={{ marginTop: 0 }}>An assignment needs a cohort and a curriculum module. Create those first.</p>
             ) : (
               <ApiForm action="/api/assignments" submitLabel="Set assignment" success="Assignment set">
-                <label className="field">Title<input name="title" minLength={3} required /></label>
+                <label className="field"><span>Title<b className="req" aria-hidden="true">*</b></span><input name="title" minLength={3} required /></label>
                 <div className="form-row">
-                  <label className="field">Cohort<select name="cohortId" required>{cohortOptions.map(c => <option key={String(c._id)} value={String(c._id)}>{c.name}</option>)}</select></label>
-                  <label className="field">Module<select name="moduleId" required>{moduleOptions.map(m => <option key={String(m._id)} value={String(m._id)}>{m.name}</option>)}</select></label>
+                  <label className="field"><span>Cohort<b className="req" aria-hidden="true">*</b></span><select name="cohortId" required>{cohortOptions.map(c => <option key={String(c._id)} value={String(c._id)}>{c.name}</option>)}</select></label>
+                  <label className="field"><span>Module<b className="req" aria-hidden="true">*</b></span><select name="moduleId" required>{moduleOptions.map(m => <option key={String(m._id)} value={String(m._id)}>{m.name}</option>)}</select></label>
                 </div>
-                <label className="field">Deadline <span className="optional">optional</span><DateTimeInput name="deadline" /></label>
-                <label className="field">Instructions <span className="optional">optional</span><textarea name="instructions" rows={2} /></label>
+                <label className="field">Deadline <DateTimeInput name="deadline" /></label>
+                <label className="field">Instructions <textarea name="instructions" rows={2} /></label>
                 <ProblemsInput name="problems" />
                 <label className="check"><input type="checkbox" name="peerReview" /> A classmate reviews each solution first</label>
                 <label className="check"><input type="checkbox" name="audioRequired" /> Require a spoken explanation</label>
@@ -87,7 +87,7 @@ export default async function Assignments() {
                 {!student && (
                   <Modal label="Edit" title={`Edit ${a.title}`} link>
                     <ApiForm action={`/api/assignments/${a._id}`} method="PATCH" submitLabel="Save changes" success="Assignment updated">
-                      <label className="field">Title<input name="title" minLength={3} required defaultValue={a.title} /></label>
+                      <label className="field"><span>Title<b className="req" aria-hidden="true">*</b></span><input name="title" minLength={3} required defaultValue={a.title} /></label>
                       <label className="field">Deadline <span className="optional">clear to remove</span><DateTimeInput name="deadline" value={a.deadline ? new Date(a.deadline).toISOString() : undefined} clearable /></label>
                       <label className="field">Instructions<textarea name="instructions" rows={2} defaultValue={a.instructions} /></label>
                       <ProblemsInput name="addProblems" minimum={0} />

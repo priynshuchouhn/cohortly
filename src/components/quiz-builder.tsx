@@ -32,7 +32,7 @@ export function QuizBuilder({ name }: { name: string }) {
           {row.options.map((option, i) => (
             <label className="option" key={i}>
               <input type="radio" name={`correct-${row.key}`} checked={row.answer === i} onChange={() => update(row.key, { answer: i })} aria-label={`Option ${i + 1} is correct`} />
-              <input aria-label={`Option ${i + 1}`} placeholder={i < 2 ? `Option ${i + 1}` : `Option ${i + 1} (optional)`} value={option} onChange={e => update(row.key, { options: row.options.map((o, j) => (j === i ? e.target.value : o)) })} />
+              <input aria-label={`Option ${i + 1}`} placeholder={`Option ${i + 1}`} value={option} onChange={e => update(row.key, { options: row.options.map((o, j) => (j === i ? e.target.value : o)) })} />
             </label>
           ))}
         </div>

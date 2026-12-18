@@ -13,7 +13,9 @@ export const GET = route(async req => {
   const query: Record<string, unknown> = { institutionId: user.institutionId };
   const cohortIds = await staffCohortIds(user);
   if (cohortIds) query.cohortId = { $in: cohortIds };
-  return NextResponse.json(await Assignment.find(query).populate("moduleId", "name").populate("cohortId", "name").sort({ deadline: 1 }).lean());
+  // Hints are only ever sent one at a time, through the hints route.
+  if (user.role === "STUDENT") query.cohortId = user.cohortId ?? null;
+  return NextResponse.json(await Assignment.find(query).select(user.role === "STUDENT" ? "-problems.hints" : "").populate("moduleId", "name").populate("cohortId", "name").sort({ deadline: 1 }).lean());
 });
 
 export const POST = route(async req => {

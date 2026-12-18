@@ -9,6 +9,9 @@ import { CodeReview } from "@/components/code-review";
 import { Celebrate } from "@/components/celebrate";
 import { getSettings } from "@/lib/settings";
 import { rubricFor } from "@/lib/courses";
+import { effortFor, span } from "@/lib/behaviour";
+import { Modal } from "@/components/modal";
+import { MistakeForm } from "@/components/mistake-form";
 import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { PeerReview, Submission, User } from "@/lib/models";
@@ -20,7 +23,7 @@ import { StatusPill } from "@/components/status-pill";
 export const dynamic = "force-dynamic";
 
 type Evaluation = { marks?: number; rubric?: { key: string; label: string; score: number; max: number }[]; comments?: string; evaluatedAt?: Date; evaluatorId?: { name?: string } };
-type Version = { _id: unknown; link?: string; code?: string; explanation?: string; leetcodeUrl?: string; audioUrl?: string; submittedAt: Date; evaluation?: Evaluation; comments?: { _id: unknown; line: number; text: string; authorId?: { name?: string } }[] };
+type Version = { _id: unknown; confidence?: string; link?: string; code?: string; explanation?: string; leetcodeUrl?: string; audioUrl?: string; submittedAt: Date; evaluation?: Evaluation; comments?: { _id: unknown; line: number; text: string; authorId?: { name?: string } }[] };
 type Review = { _id: unknown; status: string; rating?: number; comments?: string; reviewerId?: { _id: unknown; name?: string } };
 
 const stamp = (d: Date) => format(new Date(d), "d MMM yyyy, h:mm a");
@@ -69,6 +72,8 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
   const status: string = item.status;
   const settings = await getSettings(me.institutionId);
   const rubric = await rubricFor(me.institutionId, item.cohortId);
+  const mine = student && String(item.studentId._id) === me.id;
+  const effort = !student && !reviewing ? await effortFor(item.studentId._id, item.assignmentId?._id, item.problemId, item.versions ?? []) : null;
   const window = submissionWindow(item.assignmentId ?? {}, String(item.studentId._id), settings.lateSubmissionDays);
   const deadlinePassed = !window.open;
   const evaluated = ["APPROVED", "CHANGES_REQUESTED", "REJECTED"].includes(status);
@@ -99,6 +104,7 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
               {kind === "CODE" && <CodeReview submissionId={id} versionId={String(v._id)} code={v.code ?? ""} canComment={!student && !reviewing}
                 comments={reviewing ? [] : (v.comments ?? []).map(c => ({ id: String(c._id), line: c.line, text: c.text, author: c.authorId?.name ?? "Reviewer" }))} />}
               {kind === "CODE" && !student && !reviewing && i === 0 && <p className="metric-note" style={{ margin: "8px 0 0" }}>Click a line number to comment on that line.</p>}
+              {v.confidence && <p className="metric-note" style={{ margin: "8px 0 0" }}>Student said: <b>{{ GUESSED: "guessing", UNSURE: "not sure", SURE: "sure this is right" }[v.confidence]}</b></p>}
               {v.explanation && <p className="prose">{v.explanation}</p>}
               {v.audioUrl && !reviewing && <p><audio className="player" controls preload="none" src={v.audioUrl} aria-label="Spoken explanation" /></p>}
               {v.leetcodeUrl && <p><a className="link" href={v.leetcodeUrl} target="_blank" rel="noreferrer">LeetCode submission</a></p>}
@@ -112,13 +118,12 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
               <div className="panel-head"><h2>Your review</h2></div>
               <p className="prose" style={{ marginTop: 0 }}>Read the solution, then say what works and what you would change. Your classmate sees your comments but not your name.</p>
               <ApiForm action={`/api/peer-reviews/${myReview._id}`} submitLabel="Send review" success="Review sent" redirectTo="/submissions">
-                <label className="field">Overall
-                  <select name="rating" data-number="" required defaultValue="">
+                <label className="field"><span>Overall<b className="req" aria-hidden="true">*</b></span><select name="rating" data-number="" required defaultValue="">
                     <option value="" disabled>Choose…</option>
                     <option value="5">5 · excellent</option><option value="4">4 · good</option><option value="3">3 · works, could be clearer</option><option value="2">2 · has problems</option><option value="1">1 · does not solve it</option>
                   </select>
                 </label>
-                <label className="field">Feedback<textarea name="comments" rows={6} minLength={10} required /></label>
+                <label className="field"><span>Feedback<b className="req" aria-hidden="true">*</b></span><textarea name="comments" rows={6} minLength={10} required /></label>
               </ApiForm>
             </section>
           )}
@@ -133,6 +138,8 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
             </div>
             <p className="meta">{item.late && <span className="pill amber">late{settings.latePenaltyPercent ? ` · ${settings.latePenaltyPercent}% fewer points` : ""}</span>}<span>{kind === "CODE" ? item.language : kind === "LINK" ? "project link" : "written answer"}</span><span>{versions.length} {versions.length === 1 ? "version" : "versions"}</span>{problem?.difficulty && <span>{problem.difficulty.toLowerCase()}</span>}</p>
             {item.evaluation?.evaluatedAt ? <Feedback evaluation={item.evaluation} heading="Reviewer feedback" /> : <p className="prose" style={{ marginTop: 0 }}>{status === "AWAITING_PEER_REVIEW" ? "Waiting for a classmate's review." : "Waiting for a reviewer."}</p>}
+            {effort && <p className="metric-note" style={{ margin: "0 0 10px" }}>Effort: {effort.attempts} {effort.attempts === 1 ? "attempt" : "attempts"} · {effort.hints ? `${effort.hints} ${effort.hints === 1 ? "hint" : "hints"} used` : "no hints used"}{effort.openToSubmit !== null ? ` · first submitted ${span(effort.openToSubmit)} after opening the problem` : ""}</p>}
+            {mine && ["CHANGES_REQUESTED", "REJECTED"].includes(status) && <div style={{ margin: "0 0 10px" }}><Modal label="Note what went wrong" title="Add to your mistake journal" secondary><MistakeForm submissionId={id} /></Modal></div>}
             {onLeetcode !== null && (
               <p className="prose">
                 <span className={`pill ${onLeetcode ? "" : "grey"}`}>{onLeetcode ? "accepted on LeetCode" : "not in recent LeetCode accepts"}</span>
@@ -176,8 +183,7 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
             <section className="panel">
               <div className="panel-head"><h2>Give feedback</h2></div>
               <ApiForm action={`/api/submissions/${id}/evaluate`} submitLabel="Send feedback" success="Feedback sent to the student" redirectTo="/submissions">
-                <label className="field">Decision
-                  <select name="status" required defaultValue="">
+                <label className="field"><span>Decision<b className="req" aria-hidden="true">*</b></span><select name="status" required defaultValue="">
                     <option value="" disabled>Choose…</option>
                     <option value="APPROVED">Approve: the solution is accepted</option>
                     <option value="CHANGES_REQUESTED">Ask for changes: the student resubmits</option>
@@ -191,7 +197,7 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
                   ))}
                   <p className="metric-note" style={{ margin: 0 }}>The mark out of 100 is worked out from these scores.</p>
                 </fieldset>
-                <label className="field">Comments for the student<textarea name="comments" rows={5} minLength={2} required /></label>
+                <label className="field"><span>Comments for the student<b className="req" aria-hidden="true">*</b></span><textarea name="comments" rows={5} minLength={2} required /></label>
               </ApiForm>
             </section>
           )}

@@ -13,8 +13,10 @@ export function AppShell({ user, counts, children }: { user: SessionUser; counts
         <Link href="/dashboard" className="brand"><span className="brand-mark">C</span>Cohortly</Link>
         <nav aria-label="Main"><NavLinks role={user.role} counts={counts} /></nav>
         <div className="side-user">
-          <div className="avatar" aria-hidden="true">{user.name[0]}</div>
-          <div><strong>{user.name}</strong><br /><span>{user.role.toLowerCase()}</span></div>
+          <Link href="/profile" className="side-who" title="My profile">
+            <div className="avatar" aria-hidden="true">{user.name[0]}</div>
+            <div><strong>{user.name}</strong><br /><span>{user.role.toLowerCase()}</span></div>
+          </Link>
           <div className="side-actions">
             <Link href="/change-password" aria-label="Change password" title="Change password"><KeyRound size={17} /></Link>
             <form action="/api/auth/logout" method="post">

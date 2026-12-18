@@ -17,8 +17,10 @@ export function QuizRunner({ quizId, questionCount, minutes, resume }: { quizId:
   const [left, setLeft] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const sent = useRef(false);
+  const [sure, setSure] = useState<number[]>([]);
   const latest = useRef<number[]>([]);
-  useEffect(() => { latest.current = answers; }, [answers]);
+  const latestSure = useRef<number[]>([]);
+  useEffect(() => { latest.current = answers; latestSure.current = sure; }, [answers, sure]);
 
   async function start() {
     setBusy(true);
@@ -28,6 +30,7 @@ export function QuizRunner({ quizId, questionCount, minutes, resume }: { quizId:
       if (!r.ok) { toast.error(json.error ?? "Could not start the quiz"); router.refresh(); return; }
       setPaper(json);
       setAnswers(json.questions.map(() => -1));
+      setSure(json.questions.map(() => -1));
     } finally { setBusy(false); }
   }
 
@@ -36,7 +39,7 @@ export function QuizRunner({ quizId, questionCount, minutes, resume }: { quizId:
     sent.current = true;
     setBusy(true);
     try {
-      const r = await fetch(`/api/quizzes/${quizId}/submit`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ answers: latest.current }) });
+      const r = await fetch(`/api/quizzes/${quizId}/submit`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ answers: latest.current, confidence: latestSure.current }) });
       const json = await r.json().catch(() => ({}));
       if (!r.ok) { sent.current = false; toast.error(json.error ?? "Could not submit. Try again."); return; }
       toast.success(`Submitted: ${json.score} of ${json.total}`);
@@ -86,6 +89,14 @@ export function QuizRunner({ quizId, questionCount, minutes, resume }: { quizId:
               <span>{option}</span>
             </label>
           ))}
+          <div className="sure-row">
+            <span id={`sure-${q.id}`}>How sure are you?</span>
+            <span className="segmented" role="radiogroup" aria-labelledby={`sure-${q.id}`}>
+              {["Guessing", "Not sure", "Sure"].map((label, k) => (
+                <label key={label}><input type="radio" name={`sure-${q.id}`} checked={sure[i] === k} onChange={() => setSure(all => all.map((a, n) => (n === i ? k : a)))} />{label}</label>
+              ))}
+            </span>
+          </div>
         </fieldset>
       ))}
       <button className="button" disabled={busy}>{busy ? "Submitting…" : "Submit answers"}</button>

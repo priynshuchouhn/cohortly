@@ -49,16 +49,16 @@ export default async function Quizzes() {
         action={!student && cohorts.length > 0 && (
           <Modal label="New quiz" title="New quiz">
             <ApiForm action="/api/quizzes" submitLabel="Save as draft" success="Quiz saved as a draft. Publish it when you are ready.">
-              <label className="field">Title<input name="title" minLength={3} maxLength={120} required placeholder="Arrays and hashing check" /></label>
+              <label className="field"><span>Title<b className="req" aria-hidden="true">*</b></span><input name="title" minLength={3} maxLength={120} required placeholder="Arrays and hashing check" /></label>
               <div className="form-row">
-                <label className="field">Cohort<select name="cohortId" required>{cohorts.map(c => <option key={String(c._id)} value={String(c._id)}>{c.name}</option>)}</select></label>
-                <label className="field">Module <span className="optional">optional</span><select name="moduleId" defaultValue=""><option value="">None</option>{modules.map(m => <option key={String(m._id)} value={String(m._id)}>{m.name}</option>)}</select></label>
+                <label className="field"><span>Cohort<b className="req" aria-hidden="true">*</b></span><select name="cohortId" required>{cohorts.map(c => <option key={String(c._id)} value={String(c._id)}>{c.name}</option>)}</select></label>
+                <label className="field">Module <select name="moduleId" defaultValue=""><option value="">None</option>{modules.map(m => <option key={String(m._id)} value={String(m._id)}>{m.name}</option>)}</select></label>
               </div>
               <div className="form-row">
-                <label className="field">Time limit in minutes <span className="optional">optional</span><input name="timeLimitMinutes" type="number" min={1} max={300} placeholder="No limit" /></label>
-                <label className="field">Closes <span className="optional">optional</span><DateTimeInput name="closesAt" /></label>
+                <label className="field">Time limit in minutes <input name="timeLimitMinutes" type="number" min={1} max={300} placeholder="No limit" /></label>
+                <label className="field">Closes <DateTimeInput name="closesAt" /></label>
               </div>
-              <label className="field">Instructions <span className="optional">optional</span><textarea name="instructions" rows={2} maxLength={2000} /></label>
+              <label className="field">Instructions <textarea name="instructions" rows={2} maxLength={2000} /></label>
               <QuizBuilder name="questions" />
             </ApiForm>
           </Modal>

@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { PageHeader } from "@/components/page-header";
 import { ApiForm } from "@/components/api-form";
+import { Modal } from "@/components/modal";
 import { ActionButton } from "@/components/action-button";
 import { Discussion } from "@/components/discussion";
 import { DateTimeInput, LocalTime } from "@/components/date-time-input";
@@ -72,9 +73,9 @@ export default async function AssignmentDetail({ params }: { params: Promise<{ i
               </div>
               {students.length > 0 && (
                 <ApiForm action={`/api/assignments/${id}/extensions`} submitLabel="Give extension" success="Extension saved">
-                  <label className="field">Student<select name="studentId" required defaultValue=""><option value="" disabled>Choose…</option>{students.map(s => <option key={String(s._id)} value={String(s._id)}>{s.name}</option>)}</select></label>
-                  <label className="field">New deadline<DateTimeInput name="deadline" required /></label>
-                  <label className="field">Reason <span className="optional">optional</span><input name="reason" maxLength={300} /></label>
+                  <label className="field"><span>Student<b className="req" aria-hidden="true">*</b></span><select name="studentId" required defaultValue=""><option value="" disabled>Choose…</option>{students.map(s => <option key={String(s._id)} value={String(s._id)}>{s.name}</option>)}</select></label>
+                  <label className="field"><span>New deadline<b className="req" aria-hidden="true">*</b></span><DateTimeInput name="deadline" required /></label>
+                  <label className="field">Reason <input name="reason" maxLength={300} /></label>
                 </ApiForm>
               )}
             </section>
@@ -83,9 +84,19 @@ export default async function AssignmentDetail({ params }: { params: Promise<{ i
           <section className="panel">
             <div className="panel-head"><h2>Problems</h2></div>
             <div className="problem-list">
-              {assignment.problems.map((p: { _id: unknown; title?: string; url?: string; difficulty?: string; points?: number }) => (
+              {assignment.problems.map((p: { _id: unknown; title?: string; url?: string; difficulty?: string; points?: number; hints?: string[]; tags?: string[] }) => (
                 <div className="problem" key={String(p._id)}>
-                  <div><strong>{p.url ? <a className="row-link" href={p.url} target="_blank" rel="noreferrer">{p.title}</a> : p.title}</strong><span className="metric-note">{p.difficulty?.toLowerCase()} · {p.points ?? 0} points</span></div>
+                  <div><strong>{p.url ? <a className="row-link" href={p.url} target="_blank" rel="noreferrer">{p.title}</a> : p.title}</strong><span className="metric-note">{p.difficulty?.toLowerCase()} · {p.points ?? 0} points{p.hints?.length ? ` · ${p.hints.length} ${p.hints.length === 1 ? "hint" : "hints"}` : ""}</span>{p.tags?.length ? <div>{p.tags.map(t => <span className="tag" key={t}>{t}</span>)}</div> : null}</div>
+                  {!student && (
+                    <Modal label="Hints and tags" title={`Hints and tags: ${p.title}`} link>
+                      <ApiForm action={`/api/assignments/${id}/hints`} method="PUT" submitLabel="Save" success="Saved">
+                        <input type="hidden" name="problemId" value={String(p._id)} />
+                        <label className="field">Pattern tags <span className="optional">one per line, up to 5</span><textarea name="tags" rows={2} data-lines="" defaultValue={p.tags?.join("\n")} placeholder={"two pointers\nhashing"} /></label>
+                        <label className="field">Hints <span className="optional">one per line, gentlest first, up to 3</span><textarea name="hints" rows={4} data-lines="" defaultValue={p.hints?.join("\n")} placeholder={"What do you need to look up quickly?\nA hash map can remember what you have seen.\nStore each value's index, then look for target minus the current value."} /></label>
+                        <p className="metric-note" style={{ margin: 0 }}>Students reveal hints one at a time, and you can see how many each student used.</p>
+                      </ApiForm>
+                    </Modal>
+                  )}
                 </div>
               ))}
             </div>

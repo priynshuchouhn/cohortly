@@ -12,6 +12,11 @@ export async function notify(userIds: unknown[], message: Message) {
     await Notification.insertMany(ids.map(userId => ({ userId, ...message })));
     const { sendPush } = await import("./push");
     await sendPush(ids, { title: message.title, body: message.message, url: message.link });
+    // And to the ntfy app, for people who have set up a channel in Settings.
+    const { sendNtfy } = await import("./ntfy");
+    const { appUrl: base } = await import("./mail");
+    const subscribers = await User.find({ _id: { $in: ids }, status: "ACTIVE", ntfyTopic: { $exists: true, $ne: null } }).select("+ntfyTopic").lean();
+    await Promise.all(subscribers.map((p: { ntfyTopic: string }) => sendNtfy(p.ntfyTopic, { title: message.title, message: message.message, click: message.link ? `${base()}${message.link}` : undefined })));
     // The same message by email, for people who have not turned email off in Settings.
     const { sendEmail, appUrl, mailConfigured } = await import("./mail");
     if (mailConfigured() || process.env.NODE_ENV === "test") {

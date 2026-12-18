@@ -23,7 +23,7 @@ export function ForgotForm() {
   return (
     <form className="form" onSubmit={submit}>
       {error && <div className="error" role="alert">{error}</div>}
-      <label className="field">Email address<input name="email" type="email" autoComplete="username" required /></label>
+      <label className="field"><span>Email address<b className="req" aria-hidden="true">*</b></span><input name="email" type="email" autoComplete="username" required /></label>
       <button className="button" disabled={state === "busy"}>{state === "busy" ? "Sending…" : "Email me a reset link"}</button>
     </form>
   );
@@ -47,8 +47,8 @@ export function ResetForm({ token, welcome }: { token: string; welcome: boolean 
   return (
     <form className="form" onSubmit={submit}>
       {error && <div className="error" role="alert">{error}</div>}
-      <label className="field">New password <span className="optional">at least 10 characters</span><input name="password" type="password" autoComplete="new-password" minLength={10} required /></label>
-      <label className="field">Confirm password<input name="confirm" type="password" autoComplete="new-password" minLength={10} required /></label>
+      <label className="field"><span>New password<b className="req" aria-hidden="true">*</b></span><span className="optional">at least 10 characters</span><input name="password" type="password" autoComplete="new-password" minLength={10} required /></label>
+      <label className="field"><span>Confirm password<b className="req" aria-hidden="true">*</b></span><input name="confirm" type="password" autoComplete="new-password" minLength={10} required /></label>
       <button className="button" disabled={busy}>{busy ? "Saving…" : welcome ? "Set password and sign in" : "Change password and sign in"}</button>
     </form>
   );

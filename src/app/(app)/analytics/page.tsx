@@ -9,7 +9,8 @@ import { connectDb } from "@/lib/db";
 import { Cohort } from "@/lib/models";
 import { cohortReport } from "@/lib/reports";
 import { cohortInsights } from "@/lib/insights";
-import { AttentionList, MasteryGrid, RiskPill, RubricTable } from "@/components/insights";
+import { AttentionList, BehaviourTable, MasteryGrid, PulsePanel, RiskPill, RubricTable } from "@/components/insights";
+import { cohortPulse } from "@/lib/pulse";
 import { staffCohortIds } from "@/lib/services";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +33,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
   const cohortId = String(cohort._id);
   const [report, insights] = await Promise.all([cohortReport(me.institutionId, cohortId), cohortInsights(me.institutionId, cohortId)]);
   const riskOf = new Map(insights.students.map(s => [s.id, s.risk]));
+  const pulse = await cohortPulse(me.institutionId, cohortId);
   const rank = { high: 0, watch: 1, ok: 2 };
   const rated = report.students.filter(s => s.attendanceRate !== null);
   const averageAttendance = rated.length ? rated.reduce((n, s) => n + s.attendanceRate!, 0) / rated.length : null;
@@ -66,6 +68,8 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
         <AttentionList students={insights.attention} total={insights.students.length} />
         <MasteryGrid students={insights.students} modules={insights.modules} />
         <RubricTable students={insights.students} criteria={insights.criteria} cohort={insights.cohortRubric} />
+        <BehaviourTable students={insights.students} />
+        <PulsePanel weeks={pulse.weeks} notes={insights.students.filter(s => s.behaviour.pulse?.note && s.behaviour.pulse.weeksAgo <= 1).map(s => ({ name: s.name, note: s.behaviour.pulse!.note! }))} />
       </div>
       <section className="grid dashboard-grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(320px,1fr))", marginBottom: 18 }}>
         <div className="panel">

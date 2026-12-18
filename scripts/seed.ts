@@ -77,6 +77,48 @@ await Quiz.create({institutionId:institution._id,cohortId:cohort._id,moduleId:mo
 const quizTakers=await User.find({institutionId:institution._id,cohortId:cohort._id,role:"STUDENT",email:{$ne:"student@cohortly.dev"}}).limit(3).lean();
 await QuizAttempt.insertMany(quizTakers.map((s:{_id:unknown},i:number)=>{const answers=[0,i<2?1:0,i<1?2:3];const score=quizQuestions.reduce((n,q,k)=>n+(answers[k]===q.answer?q.points:0),0);return{quizId:quiz._id,studentId:s._id,institutionId:institution._id,cohortId:cohort._id,startedAt:new Date(Date.now()-3600000),submittedAt:new Date(Date.now()-3400000),answers,score,total:4};}));
 await Assignment.create({institutionId:institution._id,cohortId:cohort._id,moduleId:modules[0]._id,title:"Mini project: frequency counter",deadline:new Date(now+9*86400000),instructions:"Build something small with a hash map, then explain a choice you made.",problems:[{title:"Share your project",difficulty:"MEDIUM",points:20,kind:"LINK"},{title:"Why a hash map and not an array?",difficulty:"EASY",points:10,kind:"TEXT"}]});
+// Demo data for the learning and behaviour features.
+{
+  const { Activity, HintUse, Mistake, MockRound, Post, Pulse, Revision } = await import("../src/lib/models");
+  const { weekIndex } = await import("../src/lib/engage");
+  const day=86400000, base={institutionId:institution._id,cohortId:cohort._id};
+  await Promise.all([Activity,HintUse,Mistake,MockRound,Pulse,Revision].map(m=>m.deleteMany({institutionId:{$nin:[institution._id]}}).catch(()=>undefined)));
+  // Pattern tags and hints on the main assignment.
+  assignment.problems[0].set({tags:["hashing","arrays"],hints:["What would you need to look up quickly for each number?","A hash map can remember the numbers you have already seen.","Store each value with its index; for each number, look for target minus it."]});
+  assignment.problems[1].set({tags:["hashing","strings"],hints:["Two anagrams share something once you rearrange them."]});
+  await assignment.save();
+  warmup.problems[0].set({tags:["prefix sums","arrays"]}); warmup.problems[1].set({tags:["hashing"]}); await warmup.save();
+  const [kavya,second,third]=students;
+  await HintUse.create({institutionId:institution._id,studentId:second._id,assignmentId:assignment._id,problemId:assignment.problems[0]._id,count:2});
+  // Kavya has one problem due for revision now and one coming up.
+  await Revision.create([
+    {...base,studentId:kavya._id,assignmentId:assignment._id,problemId:assignment.problems[0]._id,title:assignment.problems[0].title,url:assignment.problems[0].url,stage:0,dueAt:new Date(now-day),history:[]},
+    {...base,studentId:kavya._id,assignmentId:warmup._id,problemId:warmup.problems[0]._id,title:warmup.problems[0].title,url:warmup.problems[0].url,stage:1,dueAt:new Date(now+4*day),history:[{at:new Date(now-3*day),remembered:true}]},
+  ]);
+  await Mistake.create([
+    {...base,studentId:kavya._id,problemTitle:"Group Anagrams",category:"Missed an edge case",note:"Did not handle the empty string"},
+    {...base,studentId:kavya._id,problemTitle:"Majority Element",category:"Missed an edge case",note:"Single-element array"},
+    {...base,studentId:kavya._id,problemTitle:"Two Sum",category:"Too slow (complexity)",note:"Started with the nested loop"},
+  ]);
+  const asked=await Post.create({...base,targetType:"ASSIGNMENT",targetId:assignment._id,authorId:second._id,body:"For Group Anagrams, is sorting each word fast enough or should I count letters?"});
+  await Post.create({...base,targetType:"ASSIGNMENT",targetId:assignment._id,authorId:kavya._id,body:"Can Two Sum return the same index twice if the number is half the target?"});
+  await Post.create({...base,targetType:"ASSIGNMENT",targetId:warmup._id,authorId:third._id,body:"Is the running sum allowed to modify the input array?",resolvedAt:new Date(now-2*day)});
+  void asked;
+  const week=weekIndex(now);
+  await Pulse.create([
+    {...base,studentId:second._id,week,difficulty:4,confidence:2,note:"Sliding window still confuses me"},
+    {...base,studentId:third._id,week,difficulty:3,confidence:4},
+    {...base,studentId:kavya._id,week:week-1,difficulty:3,confidence:4},
+    {...base,studentId:second._id,week:week-1,difficulty:3,confidence:3},
+  ]);
+  await MockRound.create({...base,createdBy:instructor._id,title:"Arrays and hashing mock",dueAt:new Date(now+6*day),notes:"30 minutes each way. Pick one medium problem from this module.",pairs:[{a:kavya._id,b:second._id,...(third?{c:third._id}:{})}],feedback:[{from:second._id,to:kavya._id,problemSolving:4,communication:3,code:4,comment:"Got to the hash map quickly. Say your plan out loud before you start typing.",at:new Date(now-day)}]});
+  await Activity.create([
+    {...base,userId:kavya._id,type:"LOGIN",at:new Date(now-2*day)},
+    {...base,userId:kavya._id,type:"MODULE_VIEW",label:modules[0].name,link:`/curriculum/${modules[0]._id}`,refId:String(modules[0]._id),at:new Date(now-2*day+60000)},
+    {...base,userId:second._id,type:"MODULE_VIEW",label:modules[0].name,link:`/curriculum/${modules[0]._id}`,refId:String(modules[0]._id),at:new Date(now-5*day)},
+    {...base,userId:second._id,type:"LOGIN",at:new Date(now-5*day-60000)},
+  ]);
+}
 // A second cohort so admins have something to compare, a discussion thread and a pending absence request.
 const autumn=await Cohort.create({name:"DSA Autumn 2027",code:"DSA27B",institutionId:institution._id,startDate:new Date("2027-08-02"),endDate:new Date("2027-12-17"),status:"UPCOMING",instructorIds:[instructor._id]});
 await User.create([{name:"Ishaan Gupta",email:"ishaan@cohortly.dev",passwordHash,role:"STUDENT",institutionId:institution._id,cohortId:autumn._id,status:"ACTIVE",enrollmentDate:new Date(Date.now()-30*86400000)},{name:"Nisha Verma",email:"nisha@cohortly.dev",passwordHash,role:"STUDENT",institutionId:institution._id,cohortId:autumn._id,status:"ACTIVE",enrollmentDate:new Date(Date.now()-30*86400000)}]);

@@ -63,7 +63,7 @@ export function AudioRecorder({ name, required }: { name: string; required?: boo
   const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   return (
     <div className="field">
-      <span>Spoken explanation {!required && <span className="optional">optional</span>}</span>
+      <span>Spoken explanation{required && <b className="req" aria-hidden="true">*</b>}</span>
       <input type="hidden" name={name} value={id} readOnly />
       <div className="recorder">
         {state === "recording" ? (

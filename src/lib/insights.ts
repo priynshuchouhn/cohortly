@@ -1,5 +1,7 @@
 import { connectDb } from "./db";
-import { Assignment, Attendance, Cohort, DailySolve, Module, Session, Submission, User } from "./models";
+import { Assignment, Attendance, Cohort, DailySolve, Module, Session, Submission, User, HintUse, QuizAttempt } from "./models";
+import { ENGAGEMENT_POINTS, engagementTrend, timingBucket, timingProfile, type Timing, type Trend } from "./behaviour";
+import { cohortPulse } from "./pulse";
 import type { SessionUser } from "./auth";
 import { effectiveDeadline, staffCohortIds } from "./services";
 import { courseFor, rubricFor } from "./courses";
@@ -11,6 +13,10 @@ const average = (values: number[]) => (values.length ? values.reduce((a, b) => a
 /* ------------------------------------------------------------------- risk */
 
 export type RiskFacts = {
+  /** Activity over the last two weeks is well below the two weeks before. */
+  trendDown?: boolean;
+  /** Said 1 or 2 out of 5 for confidence in a weekly check-in this week or last. */
+  lowConfidence?: boolean;
   /** Past sessions oldest first: whether the student was there. Excused absences are left out. */
   sessions: boolean[];
   /** Problems whose deadline has passed, and how many of those the student never submitted. */
@@ -59,6 +65,8 @@ export function riskFor(f: RiskFacts): Risk {
     if (earlier - latest >= 15) add(10, `marks down from ${Math.round(earlier)} to ${Math.round(latest)}`);
   }
   if (f.lateSubmissions >= 2) add(5, `${f.lateSubmissions} late submissions`);
+  if (f.trendDown) add(10, "activity has dropped over the last two weeks");
+  if (f.lowConfidence) add(10, "reported low confidence in the weekly check-in");
 
   return { level: score >= 50 ? "high" : score >= 25 ? "watch" : "ok", score, reasons };
 }
@@ -110,6 +118,14 @@ export const joinedAt = (student: { enrollmentDate?: Date | string | null; creat
 export type StudentInsight = {
   id: string; name: string; email: string; risk: Risk; facts: RiskFacts;
   mastery: MasteryCell[]; rubric: Record<string, { share: number; count: number }>; weakest: string | null; evaluated: number;
+  behaviour: Behaviour;
+};
+/** How a student works, as opposed to how well: when they submit, how much help they take, and which way their activity is heading. */
+export type Behaviour = {
+  timing: Timing; trend: Trend; hints: number; attemptsPerProblem: number | null;
+  /** Times they said they were sure and were wrong: work sent back, or a quiz question missed. */
+  sureButWrong: number;
+  pulse: { difficulty: number; confidence: number; note?: string; weeksAgo: number } | null;
 };
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- lean documents from loosely typed models */
@@ -117,20 +133,25 @@ export async function cohortInsights(institutionId: string, cohortId: string, no
   await connectDb();
   const scope = { institutionId, cohortId };
   const course = await courseFor(institutionId, cohortId);
-  const [settings, students, modules, assignments, submissions, sessions, solves] = await Promise.all([
+  const [settings, students, modules, assignments, submissions, sessions, solves]: any[] = await Promise.all([
     rubricFor(institutionId, cohortId).then(rubric => ({ rubric })),
     User.find({ ...scope, role: "STUDENT", status: "ACTIVE" }).select("name email enrollmentDate createdAt").sort({ name: 1 }).lean(),
     Module.find({ institutionId, courseId: course._id, status: { $ne: "DRAFT" } }).select("name order minimumVerified").sort({ order: 1 }).lean(),
     Assignment.find(scope).select("moduleId deadline extensions problems._id").lean(),
-    Submission.find(scope).select("studentId assignmentId problemId status late evaluation.marks evaluation.rubric evaluation.evaluatedAt versions.submittedAt").lean(),
+    Submission.find(scope).select("studentId assignmentId problemId status late evaluation.marks evaluation.rubric evaluation.evaluatedAt versions.submittedAt versions.confidence").lean(),
     Session.find({ ...scope, endsAt: { $lt: new Date(now) }, status: { $ne: "CANCELLED" } }).select("startsAt").sort({ startsAt: 1 }).lean(),
     DailySolve.find({ cohortId }).select("studentId createdAt").lean(),
+  ]);
+  const [attempts, hintUses, pulse] = await Promise.all([
+    QuizAttempt.find({ institutionId, cohortId, submittedAt: { $exists: true } }).select("studentId quizId submittedAt answers confidence").populate("quizId", "questions.answer").lean(),
+    HintUse.find({ institutionId, assignmentId: { $in: (assignments as any[]).map(a => a._id) } }).select("studentId count").lean(),
+    cohortPulse(institutionId, cohortId, now),
   ]);
   const records: any[] = sessions.length ? await Attendance.find({ sessionId: { $in: sessions.map((s: any) => s._id) } }).select("sessionId studentId status markedAt").lean() : [];
   const moduleOf = new Map<string, string>(assignments.map((a: any) => [String(a._id), String(a.moduleId)]));
 
   // Criteria in the institution's order, followed by any older ones still found on evaluations.
-  const criteria: Criterion[] = settings.rubric.map(c => ({ key: c.key, label: c.label }));
+  const criteria: Criterion[] = settings.rubric.map((c: Criterion) => ({ key: c.key, label: c.label }));
   for (const s of submissions as any[]) for (const r of s.evaluation?.rubric ?? []) if (!criteria.some(c => c.key === r.key)) criteria.push({ key: r.key, label: r.label ?? r.key });
 
   const rows: StudentInsight[] = (students as any[]).map(student => {
@@ -176,8 +197,37 @@ export async function cohortInsights(institutionId: string, cohortId: string, no
       return { ...cell, level: masteryLevel(cell, Math.max(1, m.minimumVerified ?? 1)) };
     });
 
+    // Behaviour: when they hand in, how much help they take, and which way their activity is heading.
+    const byId = new Map<string, any>((assignments as any[]).map(a => [String(a._id), a]));
+    const buckets = subs.flatMap(s => {
+      const a = byId.get(String(s.assignmentId));
+      const deadline = a ? effectiveDeadline(a, id) : null;
+      const first = s.versions?.[0]?.submittedAt;
+      return deadline && first ? [timingBucket(first, deadline)] : [];
+    });
+    const myAttempts = (attempts as any[]).filter(q => String(q.studentId) === id);
+    const events = [
+      ...subs.flatMap(s => (s.versions ?? []).map((v: any) => ({ at: new Date(v.submittedAt).getTime(), points: ENGAGEMENT_POINTS.submission }))),
+      ...mine.filter(r => ATTENDED.includes(r.status)).map(r => ({ at: new Date(r.markedAt).getTime(), points: ENGAGEMENT_POINTS.attended })),
+      ...(solves as any[]).filter(d => String(d.studentId) === id).map(d => ({ at: new Date(d.createdAt).getTime(), points: ENGAGEMENT_POINTS.daily })),
+      ...myAttempts.map(q => ({ at: new Date(q.submittedAt).getTime(), points: ENGAGEMENT_POINTS.quiz })),
+    ];
+    const sureWork = subs.filter(s => ["CHANGES_REQUESTED", "REJECTED"].includes(s.status) && s.versions?.at(-1)?.confidence === "SURE").length;
+    const sureQuiz = myAttempts.reduce((n, q) => n + (q.quizId?.questions ?? []).filter((x: any, i: number) => q.confidence?.[i] === 2 && q.answers?.[i] !== x.answer).length, 0);
+    const felt = pulse.latest.get(id);
+    const behaviour: Behaviour = {
+      timing: timingProfile(buckets),
+      trend: engagementTrend(events, now, 6, joined),
+      hints: (hintUses as any[]).filter(h => String(h.studentId) === id).reduce((n, h) => n + (h.count ?? 0), 0),
+      attemptsPerProblem: subs.length ? Math.round((subs.reduce((n, s) => n + (s.versions?.length ?? 1), 0) / subs.length) * 10) / 10 : null,
+      sureButWrong: sureWork + sureQuiz,
+      pulse: felt ? { difficulty: felt.difficulty, confidence: felt.confidence, note: felt.note, weeksAgo: pulse.current - felt.week } : null,
+    };
+    facts.trendDown = behaviour.trend.direction === "down";
+    facts.lowConfidence = Boolean(felt && felt.confidence <= 2 && pulse.current - felt.week <= 1);
+
     const rubric = rubricAverages(subs.map(s => s.evaluation?.rubric ?? []).filter(r => r.length));
-    return { id, name: student.name, email: student.email, risk: riskFor(facts), facts, mastery, rubric, weakest: weakest(rubric), evaluated: evaluated.length };
+    return { id, name: student.name, email: student.email, risk: riskFor(facts), facts, mastery, rubric, weakest: weakest(rubric), evaluated: evaluated.length, behaviour };
   });
 
   const cohortRubric = rubricAverages((submissions as any[]).filter(s => rows.some(r => r.id === String(s.studentId))).map(s => s.evaluation?.rubric ?? []).filter((r: any[]) => r.length));

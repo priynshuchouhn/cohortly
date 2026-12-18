@@ -9,6 +9,8 @@ import { User } from "@/lib/models";
 import { getSettings } from "@/lib/settings";
 import { EmailToggle } from "@/components/email-toggle";
 import { mailConfigured } from "@/lib/mail";
+import { NtfySetup } from "@/components/ntfy-setup";
+import { ntfyEnabled, ntfyServer } from "@/lib/ntfy";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +21,7 @@ export default async function SettingsPage() {
   const [settings, account] = await Promise.all([getSettings(me.institutionId), User.findById(me.id).select("+calendarToken").lean()]);
   const admin = me.role === "ADMIN";
   const num = (name: string, label: string, value: number, min: number, max: number, hint?: string) => (
-    <label className="field">{label}{hint && <span className="optional">{hint}</span>}<input name={name} type="number" min={min} max={max} step={1} required defaultValue={value} /></label>
+    <label className="field"><span>{label}<b className="req" aria-hidden="true">*</b></span>{hint && <span className="optional">{hint}</span>}<input name={name} type="number" min={min} max={max} step={1} required defaultValue={value} /></label>
   );
 
   return (
@@ -35,6 +37,10 @@ export default async function SettingsPage() {
           <EmailToggle initial={(await User.findById(me.id).select("emailNotifications").lean())?.emailNotifications !== false} configured={mailConfigured()} />
         </section>
         <section className="panel">
+          <div className="panel-head"><h2>Phone notifications with ntfy</h2></div>
+          <NtfySetup initial={(await User.findById(me.id).select("+ntfyTopic").lean())?.ntfyTopic} server={ntfyServer()} enabled={ntfyEnabled()} />
+        </section>
+        <section className="panel">
           <div className="panel-head"><h2>Calendar feed</h2></div>
           <CalendarLink exists={Boolean(account?.calendarToken)} />
         </section>
@@ -44,7 +50,7 @@ export default async function SettingsPage() {
             <section className="panel">
               <div className="panel-head"><h2>Institution</h2></div>
               <ApiForm action="/api/institution" method="PATCH" submitLabel="Save" success="Settings saved">
-                <label className="field">Name<input name="name" minLength={2} maxLength={120} required defaultValue={settings.name} /></label>
+                <label className="field"><span>Name<b className="req" aria-hidden="true">*</b></span><input name="name" minLength={2} maxLength={120} required defaultValue={settings.name} /></label>
               </ApiForm>
             </section>
             <section className="panel">
@@ -75,7 +81,7 @@ export default async function SettingsPage() {
             <section className="panel">
               <div className="panel-head"><h2>Evaluation rubric</h2></div>
               <ApiForm action="/api/institution" method="PATCH" submitLabel="Save rubric" success="Rubric saved">
-                <label className="field">Criteria <span className="optional">one per line, written as “Label: maximum score”</span>
+                <label className="field"><span>Criteria<b className="req" aria-hidden="true">*</b></span><span className="optional">one per line, written as “Label: maximum score”</span>
                   <textarea name="rubric" data-lines="" rows={5} required defaultValue={settings.rubric.map(c => `${c.label}: ${c.max}`).join("\n")} />
                 </label>
                 <p className="metric-note" style={{ margin: 0 }}>The final mark is the total scaled to 100. Past evaluations keep the rubric they were given with.</p>

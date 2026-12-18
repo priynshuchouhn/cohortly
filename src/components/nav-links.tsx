@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Bell, BookOpen, CalendarDays, ChartNoAxesCombined, CircleHelp, ClipboardCheck, Home, KeyRound, ListChecks, LogOut, Menu, QrCode, Settings, TrendingUp, Trophy, Users,
+  Bell, BookOpen, UserRound, CalendarDays, ChartNoAxesCombined, CircleHelp, ClipboardCheck, Handshake, Home, KeyRound, ListChecks, LogOut, Menu, MessageCircleQuestion, NotebookPen, RotateCcw, QrCode, Settings, TrendingUp, Trophy, Users,
 } from "lucide-react";
 import type { Role } from "@/lib/models";
 
@@ -22,15 +22,20 @@ function menu(role: Role): Group[] {
         { href: "/submissions", label: "My submissions", icon: ClipboardCheck },
         { href: "/quizzes", label: "Quizzes", icon: CircleHelp },
         { href: "/curriculum", label: "Curriculum", icon: BookOpen },
+        { href: "/revision", label: "Revision", icon: RotateCcw },
+        { href: "/journal", label: "Mistake journal", icon: NotebookPen },
       ] },
       { title: "Class", items: [
         { href: "/calendar", label: "Sessions", icon: CalendarDays, also: ["/sessions"] },
         { href: "/attend", label: "Check in", icon: QrCode },
+        { href: "/doubts", label: "Doubts", icon: MessageCircleQuestion },
+        { href: "/mocks", label: "Mock interviews", icon: Handshake },
         { href: "/leaderboard", label: "Leaderboard", icon: Trophy },
       ] },
       { title: "You", items: [
         { href: "/progress", label: "My progress", icon: TrendingUp },
         { href: "/notifications", label: "Inbox", icon: Bell, count: "unread" },
+        { href: "/profile", label: "Profile", icon: UserRound },
         { href: "/settings", label: "Settings", icon: Settings },
       ] },
     ];
@@ -42,6 +47,8 @@ function menu(role: Role): Group[] {
       { href: "/assignments", label: "Assignments", icon: ListChecks },
       { href: "/submissions", label: "Review queue", icon: ClipboardCheck, count: "review" },
       { href: "/quizzes", label: "Quizzes", icon: CircleHelp },
+      { href: "/doubts", label: "Doubts", icon: MessageCircleQuestion },
+      { href: "/mocks", label: "Mock interviews", icon: Handshake },
       { href: "/curriculum", label: "Curriculum", icon: BookOpen },
     ] },
     { title: "Track", items: [
@@ -51,6 +58,7 @@ function menu(role: Role): Group[] {
     ] },
     { title: "Account", items: [
       { href: "/notifications", label: "Inbox", icon: Bell, count: "unread" },
+      { href: "/profile", label: "Profile", icon: UserRound },
       { href: "/settings", label: "Settings", icon: Settings, also: ["/audit"] },
     ] },
   ];

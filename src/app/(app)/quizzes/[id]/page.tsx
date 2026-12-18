@@ -14,7 +14,9 @@ export const dynamic = "force-dynamic";
 type Question = { _id: unknown; text: string; options: string[]; answer: number; points: number };
 type Review = { text: string; options: string[]; answer: number; chosen: number; points: number };
 
-function Answers({ items, stats }: { items: Review[]; stats?: number[] }) {
+type Picks = { counts: number[]; blank: number; sureWrong: number; total: number };
+
+function Answers({ items, stats, picks }: { items: Review[]; stats?: number[]; picks?: Picks[] }) {
   return (
     <div className="quiz">
       {items.map((q, i) => (
@@ -27,12 +29,24 @@ function Answers({ items, stats }: { items: Review[]; stats?: number[] }) {
             return (
               <div className={`choice static${right ? " right" : wrong ? " wrong" : ""}`} key={j}>
                 <span>{option}</span>
+                {picks?.[i]?.total ? <span className="mark pick">{picks[i].counts[j] ?? 0} picked · {Math.round(((picks[i].counts[j] ?? 0) / picks[i].total) * 100)}%</span> : null}
                 {right && <span className="mark">{!stats && q.chosen === j ? "Your answer · correct" : "Correct answer"}</span>}
                 {wrong && <span className="mark">Your answer</span>}
               </div>
             );
           })}
           {!stats && q.chosen < 0 && <p className="metric-note" style={{ margin: 0 }}>You did not answer this one.</p>}
+          {picks?.[i]?.total ? (() => {
+            const p = picks[i];
+            const wrong = p.counts.map((n, j) => ({ n, j })).filter(x => x.j !== q.answer && x.n > 0).sort((a, b) => b.n - a.n)[0];
+            return (
+              <p className="metric-note" style={{ margin: 0 }}>
+                {wrong && wrong.n * 4 >= p.total ? <><b>Common mistake:</b> {wrong.n} of {p.total} chose &ldquo;{q.options[wrong.j]}&rdquo;. Worth going over in class. </> : null}
+                {p.sureWrong ? `${p.sureWrong} ${p.sureWrong === 1 ? "student was" : "students were"} sure and got it wrong. ` : ""}
+                {p.blank ? `${p.blank} left it blank.` : ""}
+              </p>
+            );
+          })() : null}
         </section>
       ))}
     </div>
@@ -82,11 +96,18 @@ export default async function QuizPage({ params }: { params: Promise<{ id: strin
   if (allowed && !allowed.includes(String(quiz.cohortId?._id))) notFound();
   const [students, attempts] = await Promise.all([
     User.find({ institutionId: me.institutionId, cohortId: quiz.cohortId?._id, role: "STUDENT", status: "ACTIVE" }).select("name").sort({ name: 1 }).lean() as Promise<{ _id: unknown; name: string }[]>,
-    QuizAttempt.find({ quizId: quiz._id }).lean() as Promise<{ studentId: unknown; submittedAt?: Date; score?: number; total?: number; answers?: number[]; overtime?: boolean }[]>,
+    QuizAttempt.find({ quizId: quiz._id }).lean() as Promise<{ studentId: unknown; submittedAt?: Date; score?: number; total?: number; answers?: number[]; confidence?: number[]; overtime?: boolean }[]>,
   ]);
   const done = attempts.filter(a => a.submittedAt);
   const byStudent = new Map(attempts.map(a => [String(a.studentId), a]));
   const stats = questions.map((q, i) => (done.length ? Math.round((done.filter(a => a.answers?.[i] === q.answer).length / done.length) * 100) : 0));
+  // For each question: how many chose each option, left it blank, or were sure and wrong.
+  const picks: Picks[] = questions.map((q, i) => ({
+    counts: q.options.map((_, j) => done.filter(a => a.answers?.[i] === j).length),
+    blank: done.filter(a => (a.answers?.[i] ?? -1) < 0).length,
+    sureWrong: done.filter(a => a.confidence?.[i] === 2 && a.answers?.[i] !== q.answer).length,
+    total: done.length,
+  }));
   const average = done.length ? Math.round((done.reduce((n, a) => n + (a.total ? (a.score ?? 0) / a.total : 0), 0) / done.length) * 100) : null;
 
   return (
@@ -116,7 +137,7 @@ export default async function QuizPage({ params }: { params: Promise<{ id: strin
         </section>
       )}
       <h2 className="section-title">Questions and correct answers</h2>
-      <Answers items={questions.map(q => ({ text: q.text, options: q.options, answer: q.answer, chosen: -1, points: q.points ?? 1 }))} stats={done.length ? stats : questions.map(() => 0)} />
+      <Answers items={questions.map(q => ({ text: q.text, options: q.options, answer: q.answer, chosen: -1, points: q.points ?? 1 }))} stats={done.length ? stats : questions.map(() => 0)} picks={picks} />
     </>
   );
 }

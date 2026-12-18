@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { connectDb } from "@/lib/db";
 import { User } from "@/lib/models";
 import { setSessionCookie } from "@/lib/auth";
+import { logActivity } from "@/lib/activity";
 import { loginSchema } from "@/lib/validation";
 import { HttpError, route } from "@/lib/http";
 import { createLimiter } from "@/lib/rate-limit";
@@ -33,5 +34,6 @@ export const POST = route(async req => {
     mustChangePassword: Boolean(user.mustChangePassword),
   });
   await setSessionCookie(res, String(user._id));
+  await logActivity({ id: String(user._id), institutionId: String(user.institutionId), cohortId: user.cohortId ? String(user.cohortId) : null, role: user.role }, { type: "LOGIN", quietMinutes: 5 });
   return res;
 });

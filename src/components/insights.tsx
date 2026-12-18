@@ -1,5 +1,10 @@
 import Link from "next/link";
-import type { Criterion, MasteryLevel, RiskLevel, StudentInsight } from "@/lib/insights";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, Sparkle } from "lucide-react";
+import type { Behaviour, Criterion, MasteryLevel, RiskLevel, StudentInsight } from "@/lib/insights";
+import { TIMING_LABEL, type TimingBucket, type Trend } from "@/lib/behaviour";
+import type { PulseWeek } from "@/lib/pulse";
+import type { TimelineEvent } from "@/lib/activity";
+import { LocalTime } from "@/components/date-time-input";
 
 const percent = (share: number | undefined | null) => (share === undefined || share === null ? "—" : `${Math.round(share * 100)}%`);
 const RISK: Record<RiskLevel, { label: string; tone: string }> = { high: { label: "Needs attention", tone: "red" }, watch: { label: "Keep an eye on", tone: "amber" }, ok: { label: "On track", tone: "" } };
@@ -156,6 +161,126 @@ export function StudentInsightPanel({ student, criteria, cohort }: { student: St
           </div>
         ) : <div className="empty">No rubric-scored work yet.</div>}
       </div>
+    </section>
+  );
+}
+
+
+/* -------------------------------------------------------------- behaviour */
+
+const DIRECTION: Record<Trend["direction"], { label: string; icon: typeof ArrowRight; tone: string }> = {
+  up: { label: "Rising", icon: ArrowUpRight, tone: "up" }, down: { label: "Falling", icon: ArrowDownRight, tone: "down" },
+  steady: { label: "Steady", icon: ArrowRight, tone: "" }, new: { label: "New", icon: Sparkle, tone: "" },
+};
+
+/** Six weekly bars, oldest on the left, with the direction spelled out beside them. */
+export function TrendSpark({ trend }: { trend: Trend }) {
+  const d = DIRECTION[trend.direction];
+  const Icon = d.icon;
+  const n = trend.weeks.length;
+  return (
+    <span className={`trend ${d.tone}`}>
+      <svg viewBox={`0 0 ${n * 8} 24`} width={n * 8} height={24} role="img" aria-label={`Weekly activity, oldest first: ${trend.weeks.join(", ")} out of 100`}>
+        {trend.weeks.map((w, i) => {
+          const h = Math.max(2, Math.round((w / 100) * 22));
+          return <rect key={i} x={i * 8 + 1} y={24 - h} width={6} height={h} rx={2}><title>{`${i === n - 1 ? "This week" : `${n - 1 - i} ${n - 1 - i === 1 ? "week" : "weeks"} ago`}: ${w}/100`}</title></rect>;
+        })}
+      </svg>
+      <span><Icon aria-hidden="true" />{d.label}</span>
+    </span>
+  );
+}
+
+const timingText = (b: Behaviour) => {
+  const total = b.timing.early + b.timing.lastDay + b.timing.lastHour + b.timing.late;
+  if (!total) return "No deadlines yet";
+  if (b.timing.usual) return `Usually ${TIMING_LABEL[b.timing.usual].toLowerCase()}`;
+  return "Mixed";
+};
+const timingDetail = (b: Behaviour) => (Object.keys(TIMING_LABEL) as TimingBucket[]).filter(k => b.timing[k]).map(k => `${TIMING_LABEL[k]} ${b.timing[k]}`).join(" · ");
+const feeling = (b: Behaviour) => (b.pulse ? `${b.pulse.confidence}/5${b.pulse.weeksAgo > 1 ? ` (${b.pulse.weeksAgo} wk ago)` : ""}` : "—");
+
+/** How each student works: activity trend, when they hand in, help taken, and how they say they feel. */
+export function BehaviourTable({ students }: { students: StudentInsight[] }) {
+  if (!students.length) return null;
+  return (
+    <section className="panel" id="behaviour">
+      <div className="panel-head"><h2>How students work</h2><span className="metric-note">Last six weeks</span></div>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>Student</th><th>Activity</th><th>Hands in</th><th>Attempts per problem</th><th>Hints used</th><th>Sure but wrong</th><th>Confidence</th></tr></thead>
+          <tbody>
+            {students.map(s => (
+              <tr key={s.id}>
+                <td><strong><Link className="row-link" href={`/students/${s.id}`}>{s.name}</Link></strong></td>
+                <td><TrendSpark trend={s.behaviour.trend} /></td>
+                <td>{timingText(s.behaviour)}<div className="metric-note">{timingDetail(s.behaviour)}</div></td>
+                <td>{s.behaviour.attemptsPerProblem ?? "—"}</td>
+                <td>{s.behaviour.hints}</td>
+                <td>{s.behaviour.sureButWrong}</td>
+                <td>{feeling(s.behaviour)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="metric-note" style={{ margin: "12px 0 0" }}>Activity counts sessions attended, submissions, quizzes and daily problems each week. &quot;Sure but wrong&quot; counts work sent back, or quiz questions missed, after the student said they were sure. Confidence is their latest weekly check-in.</p>
+    </section>
+  );
+}
+
+/** The cohort's weekly check-in answers, averaged, with anything students wrote. */
+export function PulsePanel({ weeks, notes }: { weeks: PulseWeek[]; notes: { name: string; note: string }[] }) {
+  const any = weeks.some(w => w.count);
+  return (
+    <section className="panel" id="pulse">
+      <div className="panel-head"><h2>Weekly check-in</h2><span className="metric-note">1 to 5, cohort average</span></div>
+      {any ? (
+        <div className="table-wrap">
+          <table>
+            <thead><tr><th>Week</th><th>Answers</th><th>How hard it felt</th><th>How confident they feel</th></tr></thead>
+            <tbody>{weeks.filter(w => w.count).map(w => <tr key={w.week}><td>{w.label}</td><td>{w.count}</td><td>{w.difficulty ?? "—"}</td><td>{w.confidence ?? "—"}</td></tr>)}</tbody>
+          </table>
+        </div>
+      ) : <div className="empty">No answers yet. Students are asked two questions on their home page once a week.</div>}
+      {notes.length > 0 && <ul className="prose" style={{ margin: "12px 0 0", paddingLeft: 18 }}>{notes.map((n, i) => <li key={i}><b>{n.name}:</b> {n.note}</li>)}</ul>}
+    </section>
+  );
+}
+
+/** One student's habits, shown beside their progress. */
+export function HabitsPanel({ student }: { student: StudentInsight }) {
+  const b = student.behaviour;
+  return (
+    <section className="panel" style={{ marginBottom: 16 }}>
+      <div className="panel-head"><h2>How they work</h2><TrendSpark trend={b.trend} /></div>
+      <dl className="facts">
+        <div><dt>Hands in</dt><dd>{timingText(b)}<span className="metric-note" style={{ display: "block" }}>{timingDetail(b)}</span></dd></div>
+        <div><dt>Attempts per problem</dt><dd>{b.attemptsPerProblem ?? "—"}</dd></div>
+        <div><dt>Hints used</dt><dd>{b.hints}</dd></div>
+        <div><dt>Sure but wrong</dt><dd>{b.sureButWrong}</dd></div>
+        <div><dt>Latest check-in</dt><dd>{b.pulse ? `Difficulty ${b.pulse.difficulty}/5 · confidence ${b.pulse.confidence}/5` : "Not answered"}{b.pulse?.note && <span className="metric-note" style={{ display: "block" }}>&ldquo;{b.pulse.note}&rdquo;</span>}</dd></div>
+      </dl>
+    </section>
+  );
+}
+
+/** Everything a student did, newest first. */
+export function Timeline({ events }: { events: TimelineEvent[] }) {
+  return (
+    <section className="panel" style={{ marginBottom: 16 }}>
+      <div className="panel-head"><h2>Activity</h2><span className="metric-note">Latest {events.length}</span></div>
+      {events.length ? (
+        <ol className="timeline">
+          {events.map((e, i) => (
+            <li key={i} className={`t-${e.kind}`}>
+              <span>{e.link ? <Link className="row-link" href={e.link}>{e.text}</Link> : e.text}</span>
+              <span className="metric-note"><LocalTime value={e.at} /></span>
+            </li>
+          ))}
+        </ol>
+      ) : <div className="empty">Nothing recorded yet.</div>}
+      <p className="metric-note" style={{ margin: "12px 0 0" }}>Sign-ins, what they opened, submissions, feedback, quizzes, attendance and practice. Only staff can see this.</p>
     </section>
   );
 }

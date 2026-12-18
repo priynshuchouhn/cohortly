@@ -238,7 +238,7 @@ export async function createSubmission(user: SessionUser, input: z.infer<typeof 
   else if ((input.code?.trim().length ?? 0) < 10) throw invalid("code", kind === "TEXT" ? "Write at least a sentence" : "Paste your solution code");
   if (kind === "CODE" && !input.language) throw invalid("language", "Choose the language you used");
   const language = kind === "CODE" ? input.language : undefined;
-  const version = { code: kind === "LINK" ? undefined : input.code, link: kind === "LINK" ? input.link : undefined, explanation: input.explanation, leetcodeUrl: input.leetcodeUrl || undefined, audioUrl, submittedAt: new Date() };
+  const version = { code: kind === "LINK" ? undefined : input.code, link: kind === "LINK" ? input.link : undefined, confidence: input.confidence, explanation: input.explanation, leetcodeUrl: input.leetcodeUrl || undefined, audioUrl, submittedAt: new Date() };
   const key = { assignmentId: input.assignmentId, problemId: input.problemId, studentId: user.id };
   let item = await Submission.findOne(key);
   const first = !item;
@@ -298,6 +298,8 @@ export async function evaluateSubmission(user: SessionUser, id: string, input: z
     if (await Submission.exists(scope)) throw new HttpError(409, "This submission has already been evaluated");
     throw notFound("Submission");
   }
+  // An approved problem comes back for revision from memory after a few days.
+  if (input.status === "APPROVED") await (await import("./learn")).scheduleRevision(item);
   const outcome = { APPROVED: "approved", CHANGES_REQUESTED: "returned for changes", REJECTED: "rejected" }[input.status];
   await notify([item.studentId], { type: "EVALUATION", title: `Your solution was ${outcome}`, message: input.comments, link: `/submissions/${item._id}` });
   await audit(user, { action: "submission.evaluate", targetType: "Submission", targetId: item._id, summary: `Marked a submission ${outcome} with ${marks}/100` });

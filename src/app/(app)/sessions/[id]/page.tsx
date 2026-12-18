@@ -57,10 +57,10 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
             {manage && (
               <Modal label="Edit" title="Edit session" secondary>
                 <ApiForm action={`/api/sessions/${id}`} method="PATCH" submitLabel="Save changes" success="Session updated">
-                  <label className="field">Title<input name="title" minLength={3} required defaultValue={session.title} /></label>
+                  <label className="field"><span>Title<b className="req" aria-hidden="true">*</b></span><input name="title" minLength={3} required defaultValue={session.title} /></label>
                   <div className="form-row">
-                    <label className="field">Starts<DateTimeInput name="startsAt" value={starts} required /></label>
-                    <label className="field">Ends<DateTimeInput name="endsAt" value={ends} required /></label>
+                    <label className="field"><span>Starts<b className="req" aria-hidden="true">*</b></span><DateTimeInput name="startsAt" value={starts} required /></label>
+                    <label className="field"><span>Ends<b className="req" aria-hidden="true">*</b></span><DateTimeInput name="endsAt" value={ends} required /></label>
                   </div>
                   <div className="form-row">
                     <label className="field">Module
@@ -114,7 +114,7 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
               {upcoming ? (
                 <ApiForm action="/api/absences" submitLabel={request ? "Send again" : "Ask to be excused"} success="Request sent to your instructor">
                   <input type="hidden" name="sessionId" value={id} />
-                  <label className="field">Reason<textarea name="reason" rows={3} minLength={5} maxLength={500} required defaultValue={request?.reason} /></label>
+                  <label className="field"><span>Reason<b className="req" aria-hidden="true">*</b></span><textarea name="reason" rows={3} minLength={5} maxLength={500} required defaultValue={request?.reason} /></label>
                   <p className="metric-note" style={{ margin: 0 }}>An approved absence is recorded as excused and does not lower your attendance.</p>
                 </ApiForm>
               ) : <p className="metric-note" style={{ margin: 0 }}>Requests close when the session starts.</p>}
@@ -126,7 +126,7 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
             {manage && (
               <Modal label="Add" title="Add resource" link>
                 <ApiForm action={`/api/sessions/${id}/resources`} submitLabel="Add resource" success="Resource added">
-                  <label className="field">Title<input name="title" minLength={2} required placeholder="Slides, notes, recording…" /></label>
+                  <label className="field"><span>Title<b className="req" aria-hidden="true">*</b></span><input name="title" minLength={2} required placeholder="Slides, notes, recording…" /></label>
                   <label className="field">Link <span className="optional">or upload a file below</span><input name="url" type="url" placeholder="https://…" /></label>
                   <FileField name="uploadId" kind="RESOURCE" label="File (PDF, image, text, zip, slides or document, up to 8 MB)" accept=".pdf,.png,.jpg,.jpeg,.txt,.md,.zip,.pptx,.docx" />
                   <label className="check"><input type="checkbox" name="published" defaultChecked /> Visible to students</label>

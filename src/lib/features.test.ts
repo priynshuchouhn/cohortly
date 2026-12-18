@@ -231,3 +231,49 @@ describe("youtube links", () => {
     }
   });
 });
+
+describe("behaviour maths", () => {
+  it("sorts submissions by how close to the deadline they came in", async () => {
+    const { timingBucket, timingProfile } = await import("./behaviour");
+    const deadline = new Date("2027-03-10T18:00:00Z");
+    expect(timingBucket("2027-03-08T18:00:00Z", deadline)).toBe("early");
+    expect(timingBucket("2027-03-10T09:00:00Z", deadline)).toBe("lastDay");
+    expect(timingBucket("2027-03-10T17:30:00Z", deadline)).toBe("lastHour");
+    expect(timingBucket("2027-03-10T18:00:01Z", deadline)).toBe("late");
+    expect(timingProfile(["lastHour", "lastHour", "early"])).toMatchObject({ lastHour: 2, early: 1, usual: "lastHour" });
+    // Too few to call it a habit, or no clear majority.
+    expect(timingProfile(["late", "late"]).usual).toBeNull();
+    expect(timingProfile(["early", "lastDay", "lastHour", "late"]).usual).toBeNull();
+  });
+  it("scores each week and says which way activity is heading", async () => {
+    const { engagementTrend } = await import("./behaviour");
+    const now = Date.parse("2027-03-15T12:00:00Z"), day = 86_400_000;
+    const at = (daysAgo: number, points = 20) => ({ at: now - daysAgo * day, points });
+    const falling = engagementTrend([at(25), at(24), at(20), at(18), at(2)], now);
+    expect(falling.weeks).toHaveLength(6);
+    expect(falling.weeks.at(-1)).toBe(20);
+    expect(falling.direction).toBe("down");
+    expect(engagementTrend([at(1), at(2), at(9), at(20)], now).direction).toBe("up");
+    expect(engagementTrend([at(1), at(16)], now).direction).toBe("steady");
+    expect(engagementTrend(Array.from({ length: 9 }, () => at(1)), now).weeks.at(-1)).toBe(100);
+    // Someone who joined last week has nothing to be compared with.
+    expect(engagementTrend([at(1)], now, 6, now - 5 * day).direction).toBe("new");
+  });
+  it("pairs everyone once, with one group of three when the number is odd", async () => {
+    const { pairUp } = await import("./mock");
+    const even = pairUp(["a", "b", "c", "d"]);
+    expect(even).toHaveLength(2);
+    expect(even.flatMap(p => [p.a, p.b]).sort()).toEqual(["a", "b", "c", "d"]);
+    const odd = pairUp(["a", "b", "c", "d", "e"]);
+    expect(odd).toHaveLength(2);
+    expect(odd.flatMap(p => [p.a, p.b, p.c]).filter(Boolean).sort()).toEqual(["a", "b", "c", "d", "e"]);
+    expect(pairUp(["a"])).toEqual([]);
+  });
+  it("flags falling activity and low confidence as reasons", () => {
+    const base = { sessions: [true, true], dueProblems: 2, missedProblems: 0, daysInactive: 1, openChanges: 0, lateSubmissions: 0, marks: [] };
+    expect(riskFor(base).score).toBe(0);
+    const flagged = riskFor({ ...base, trendDown: true, lowConfidence: true });
+    expect(flagged.score).toBe(20);
+    expect(flagged.reasons).toEqual(["activity has dropped over the last two weeks", "reported low confidence in the weekly check-in"]);
+  });
+});

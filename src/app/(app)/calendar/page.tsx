@@ -43,30 +43,28 @@ export default async function Calendar() {
               <p className="prose" style={{ marginTop: 0 }}>{me.role === "ADMIN" ? "Create a cohort on the People page first." : "You are not assigned to a cohort yet. Ask an administrator to add you to one."}</p>
             ) : (
               <ApiForm action="/api/sessions" submitLabel="Schedule session" success="Schedule saved">
-                <label className="field">Title<input name="title" minLength={3} required /></label>
+                <label className="field"><span>Title<b className="req" aria-hidden="true">*</b></span><input name="title" minLength={3} required /></label>
                 <div className="form-row">
-                  <label className="field">Cohort
-                    <select name="cohortId" required>{cohorts.map(c => <option key={String(c._id)} value={String(c._id)}>{c.name}</option>)}</select>
+                  <label className="field"><span>Cohort<b className="req" aria-hidden="true">*</b></span><select name="cohortId" required>{cohorts.map(c => <option key={String(c._id)} value={String(c._id)}>{c.name}</option>)}</select>
                   </label>
                   {me.role === "ADMIN" ? (
-                    <label className="field">Instructor
-                      <select name="instructorId" required>{instructors.map(i => <option key={String(i._id)} value={String(i._id)}>{i.name}</option>)}</select>
+                    <label className="field"><span>Instructor<b className="req" aria-hidden="true">*</b></span><select name="instructorId" required>{instructors.map(i => <option key={String(i._id)} value={String(i._id)}>{i.name}</option>)}</select>
                     </label>
                   ) : (
                     <input type="hidden" name="instructorId" value={me.id} />
                   )}
                 </div>
                 <div className="form-row">
-                  <label className="field">Starts<input name="startsAt" type="datetime-local" required /></label>
-                  <label className="field">Ends<input name="endsAt" type="datetime-local" required /></label>
+                  <label className="field"><span>Starts<b className="req" aria-hidden="true">*</b></span><input name="startsAt" type="datetime-local" required /></label>
+                  <label className="field"><span>Ends<b className="req" aria-hidden="true">*</b></span><input name="endsAt" type="datetime-local" required /></label>
                 </div>
                 <div className="form-row">
-                  <label className="field">Module <span className="optional">optional</span>
+                  <label className="field">Module 
                     <select name="moduleId" defaultValue=""><option value="">None</option>{modules.map(m => <option key={String(m._id)} value={String(m._id)}>{m.name}</option>)}</select>
                   </label>
-                  <label className="field">Location <span className="optional">optional</span><input name="location" placeholder="Lab 3, or leave blank for online" /></label>
+                  <label className="field">Location <input name="location" placeholder="Lab 3, or leave blank for online" /></label>
                 </div>
-                <label className="field">Preparation <span className="optional">optional</span><textarea name="preparation" rows={2} /></label>
+                <label className="field">Preparation <textarea name="preparation" rows={2} /></label>
                 <RepeatFields />
               </ApiForm>
             )}

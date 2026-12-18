@@ -12,6 +12,8 @@ import { announcementsFor } from "@/lib/announce";
 import { staffCohortIds } from "@/lib/services";
 import { Cohort } from "@/lib/models";
 import { DailyCard } from "@/components/daily-card";
+import { PulseCard } from "@/components/pulse-card";
+import { pulseDue } from "@/lib/pulse";
 import { Celebrate } from "@/components/celebrate";
 import { dailyProblem } from "@/lib/fun";
 import { studentProgress } from "@/lib/engage";
@@ -69,41 +71,6 @@ export default async function Dashboard() {
   return (
     <>
       <PageHeader title={`${greeting()}, ${user.name.split(" ")[0]}`} subtitle={headline} />
-      <h2 className="section-title">Do next</h2>
-      {steps.length ? (
-        <div className="todo">
-          {steps.map(step => {
-            const Icon = ICONS[step.icon];
-            return (
-              <Link className={`todo-item${step.urgent ? " urgent" : ""}`} href={step.href} key={step.key}>
-                <span className="todo-icon"><Icon aria-hidden="true" /></span>
-                <span className="todo-text"><strong>{step.title}</strong><span>{step.detail}</span></span>
-                <span className="todo-go"><span>{step.action}</span><ArrowRight aria-hidden="true" /></span>
-              </Link>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="all-clear"><CircleCheck aria-hidden="true" />{student ? "You are all caught up. Nothing needs your attention right now." : "Nothing is waiting on you right now."}</div>
-      )}
-      {daily && student && <DailyCard daily={daily} canSolve />}
-      {level && progress && (
-        <>
-          <Celebrate scope={`progress:${user.id}`} achievements={[...progress.badges.map(b => ({ key: `badge:${b.key}`, message: `New badge: ${b.label}` })), { key: `level:${level.number}`, message: `Level ${level.number}: ${level.name}` }]} />
-          <Link href="/progress" aria-label={`Level ${level.number}, ${level.name}. Open my progress`} style={{ display: "block" }}>
-          <div className="level-card">
-            <div className="level-badge"><span><small>Level</small>{level.number}</span></div>
-            <div className="level-body">
-              <strong>{level.name}</strong>
-              <div className="track" role="progressbar" aria-valuenow={Math.round(level.progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Progress to the next level"><span style={{ width: `${Math.round(level.progress * 100)}%` }} /></div>
-              <div className="progress-meta"><span>{level.xp} XP</span><span>{level.next ? `${level.next - level.xp} XP to ${level.nextName}` : "Top level reached"}</span></div>
-            </div>
-          </div>
-          </Link>
-        </>
-      )}
-      <Announcements items={announcements} viewer={{ id: user.id, role: user.role }} cohorts={staffCohorts} />
-      <h2 className="section-title" style={{ marginTop: 6 }}>At a glance</h2>
       <section className="grid metrics">
         {learner ? (
           <>
@@ -125,40 +92,79 @@ export default async function Dashboard() {
           </>
         )}
       </section>
-      <section className="grid dashboard-grid">
-        <div className="panel">
-          <div className="panel-head"><h2>Upcoming sessions</h2><Link className="link" href="/calendar">See all</Link></div>
-          <div className="session-list">
-            {upcoming.length ? upcoming.map(s => (
-              <article className="session" key={s._id}>
-                <div className="date-tile"><strong>{format(new Date(s.startsAt), "dd")}</strong><span>{format(new Date(s.startsAt), "MMM")}</span></div>
-                <div><h3><Link className="row-link" href={`/sessions/${s._id}`}>{s.title}</Link></h3><p><LocalTime value={new Date(s.startsAt).toISOString()} /> · {s.location || "Online"}{student ? "" : ` · ${s.cohortId?.name ?? ""}`}</p></div>
-                <Link className="button secondary small" href={`/sessions/${s._id}`}>Details</Link>
-              </article>
-            )) : <div className="empty">{student ? "No sessions are scheduled yet. They will appear here when your instructor adds them." : <>No sessions are scheduled. <Link className="link" href="/calendar">Schedule one</Link></>}</div>}
-          </div>
-        </div>
-        <div className="panel">
-          <div className="panel-head"><h2>{student ? "Your curriculum" : "How the program is going"}</h2>{student && <Link className="link" href="/curriculum">See all</Link>}</div>
-          {student ? (
-            <div className="progress-stack">
-              {modules.length === 0 && <div className="empty">No modules have been published yet.</div>}
-              {modules.slice(0, 5).map(m => (
-                <div className="progress-row" key={String(m._id)}>
-                  <div className="progress-meta"><span>{m.name}</span><strong>{m.verified}/{m.minimumVerified}</strong></div>
-                  <div className="track"><span style={{ width: `${Math.min(100, (m.verified / m.minimumVerified) * 100)}%` }} /></div>
-                  <span className="metric-note">{m.unlocked ? (m.complete ? "Complete" : `${m.remaining} more approved ${m.remaining === 1 ? "solution" : "solutions"} to finish`) : "Locked until you finish the module before it"}</span>
-                </div>
-              ))}
+      <section className="home-grid">
+        <div className="home-main">
+          {daily && student && <DailyCard daily={daily} canSolve />}
+              <h2 className="section-title">Do next</h2>
+          {steps.length ? (
+            <div className="todo">
+              {steps.map(step => {
+                const Icon = ICONS[step.icon];
+                return (
+                  <Link className={`todo-item${step.urgent ? " urgent" : ""}`} href={step.href} key={step.key}>
+                    <span className="todo-icon"><Icon aria-hidden="true" /></span>
+                    <span className="todo-text"><strong>{step.title}</strong><span>{step.detail}</span></span>
+                    <span className="todo-go"><span>{step.action}</span><ArrowRight aria-hidden="true" /></span>
+                  </Link>
+                );
+              })}
             </div>
           ) : (
-            <div className="progress-stack">
-              <Pulse label="Students attending sessions" value={staff!.pulse.attendance} />
-              <Pulse label="Curriculum completed" value={staff!.pulse.curriculum} />
-              <Pulse label="Submissions reviewed" value={staff!.pulse.evaluations} />
-            </div>
+            <div className="all-clear"><CircleCheck aria-hidden="true" />{student ? "You are all caught up. Nothing needs your attention right now." : "Nothing is waiting on you right now."}</div>
           )}
+          {student && (await pulseDue(user)) && <PulseCard />}
         </div>
+        <aside className="home-side">
+          <Announcements items={announcements} viewer={{ id: user.id, role: user.role }} cohorts={staffCohorts} />
+          <div className="panel">
+            <div className="panel-head"><h2>Upcoming sessions</h2><Link className="link" href="/calendar">See all</Link></div>
+            <div className="session-list">
+              {upcoming.length ? upcoming.map(s => (
+                <article className="session" key={s._id}>
+                  <div className="date-tile"><strong>{format(new Date(s.startsAt), "dd")}</strong><span>{format(new Date(s.startsAt), "MMM")}</span></div>
+                  <div><h3><Link className="row-link" href={`/sessions/${s._id}`}>{s.title}</Link></h3><p><LocalTime value={new Date(s.startsAt).toISOString()} /> · {s.location || "Online"}{student ? "" : ` · ${s.cohortId?.name ?? ""}`}</p></div>
+                  <Link className="button secondary small" href={`/sessions/${s._id}`}>Details</Link>
+                </article>
+              )) : <div className="empty">{student ? "No sessions are scheduled yet. They will appear here when your instructor adds them." : <>No sessions are scheduled. <Link className="link" href="/calendar">Schedule one</Link></>}</div>}
+            </div>
+          </div>
+          <div className="panel">
+            <div className="panel-head"><h2>{student ? "Your curriculum" : "How the program is going"}</h2>{student && <Link className="link" href="/curriculum">See all</Link>}</div>
+            {student ? (
+              <div className="progress-stack">
+                {modules.length === 0 && <div className="empty">No modules have been published yet.</div>}
+                {modules.slice(0, 5).map(m => (
+                  <div className="progress-row" key={String(m._id)}>
+                    <div className="progress-meta"><span>{m.name}</span><strong>{m.verified}/{m.minimumVerified}</strong></div>
+                    <div className="track"><span style={{ width: `${Math.min(100, (m.verified / m.minimumVerified) * 100)}%` }} /></div>
+                    <span className="metric-note">{m.unlocked ? (m.complete ? "Complete" : `${m.remaining} more approved ${m.remaining === 1 ? "solution" : "solutions"} to finish`) : "Locked until you finish the module before it"}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="progress-stack">
+                <Pulse label="Students attending sessions" value={staff!.pulse.attendance} />
+                <Pulse label="Curriculum completed" value={staff!.pulse.curriculum} />
+                <Pulse label="Submissions reviewed" value={staff!.pulse.evaluations} />
+              </div>
+            )}
+          </div>
+          {level && progress && (
+            <>
+              <Celebrate scope={`progress:${user.id}`} achievements={[...progress.badges.map(b => ({ key: `badge:${b.key}`, message: `New badge: ${b.label}` })), { key: `level:${level.number}`, message: `Level ${level.number}: ${level.name}` }]} />
+              <Link href="/progress" aria-label={`Level ${level.number}, ${level.name}. Open my progress`} style={{ display: "block" }}>
+              <div className="level-card">
+                <div className="level-badge"><span><small>Level</small>{level.number}</span></div>
+                <div className="level-body">
+                  <strong>{level.name}</strong>
+                  <div className="track" role="progressbar" aria-valuenow={Math.round(level.progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Progress to the next level"><span style={{ width: `${Math.round(level.progress * 100)}%` }} /></div>
+                  <div className="progress-meta"><span>{level.xp} XP</span><span>{level.next ? `${level.next - level.xp} XP to ${level.nextName}` : "Top level reached"}</span></div>
+                </div>
+              </div>
+              </Link>
+            </>
+          )}
+        </aside>
       </section>
     </>
   );

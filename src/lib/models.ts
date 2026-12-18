@@ -8,9 +8,12 @@ const UserSchema = new Schema({
   passwordHash: { type: String, required: true, select: false }, role: { type: String, enum: ["ADMIN", "INSTRUCTOR", "STUDENT"], required: true, index: true },
   status: { type: String, enum: ["ACTIVE", "INVITED", "INACTIVE"], default: "ACTIVE" }, institutionId: oid("Institution"), cohortId: { type: Schema.Types.ObjectId, ref: "Cohort" },
   leetcodeUsername: String, enrollmentDate: Date, avatar: String,
+  bio: String, phone: String, github: String, linkedin: String,
   mustChangePassword: { type: Boolean, default: false }, passwordChangedAt: Date,
   resetTokenHash: { type: String, index: true, sparse: true, select: false }, resetTokenExpires: Date,
   emailNotifications: { type: Boolean, default: true },
+  // The person's private ntfy channel. Knowing it is enough to read their notifications, so it is never selected by default.
+  ntfyTopic: { type: String, select: false },
   leetcode: { easy: Number, medium: Number, hard: Number, recentSlugs: [String], syncedAt: Date, error: String },
   calendarToken: { type: String, index: true, sparse: true, select: false },
   pushSubscriptions: { type: [{ endpoint: String, keys: { p256dh: String, auth: String } }], select: false }
@@ -37,11 +40,13 @@ const AttendanceSchema = new Schema({ sessionId: oid("Session"), studentId: oid(
 AttendanceSchema.index({ sessionId: 1, studentId: 1 }, { unique: true });
 
 const AssignmentSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), moduleId: oid("Module"), title: { type: String, required: true }, deadline: Date, instructions: String, audioRequired: { type: Boolean, default: false }, peerReview: { type: Boolean, default: false }, extensions: [{ studentId: { type: Schema.Types.ObjectId, ref: "User" }, deadline: Date, reason: String }], // kind says what a student hands in: code, a link to a project (a repository or a live site), or a written answer.
-  problems: [{ title: String, url: String, difficulty: { type: String, enum: ["EASY", "MEDIUM", "HARD"] }, points: Number, kind: { type: String, enum: ["CODE", "LINK", "TEXT"], default: "CODE" } }] }, opts);
+  problems: [{ title: String, url: String, difficulty: { type: String, enum: ["EASY", "MEDIUM", "HARD"] }, points: Number, kind: { type: String, enum: ["CODE", "LINK", "TEXT"], default: "CODE" },
+    // Up to three hints a student can reveal one at a time, and the patterns the problem practises.
+    hints: [String], tags: [String] }] }, opts);
 
 const EvaluationFields = { marks: Number, comments: String, rubric: [{ key: String, label: String, score: Number, max: Number }], evaluatorId: { type: Schema.Types.ObjectId, ref: "User" }, evaluatedAt: Date };
 // institutionId and cohortId are denormalized from the assignment so every query can be tenant- and cohort-scoped.
-const SubmissionSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), assignmentId: oid("Assignment"), problemId: { type: Schema.Types.ObjectId, required: true }, studentId: oid("User"), language: { type: String, enum: ["JAVA", "CPP", "PYTHON", "JAVASCRIPT"] }, status: { type: String, enum: ["SUBMITTED", "AWAITING_PEER_REVIEW", "AWAITING_INSTRUCTOR_REVIEW", "APPROVED", "CHANGES_REQUESTED", "REJECTED", "RESUBMITTED"], default: "SUBMITTED" }, versions: [{ code: String, link: String, explanation: String, leetcodeUrl: String, audioUrl: String, submittedAt: { type: Date, default: Date.now }, evaluation: EvaluationFields, comments: [{ line: Number, text: String, authorId: { type: Schema.Types.ObjectId, ref: "User" }, createdAt: { type: Date, default: Date.now } }] }], late: { type: Boolean, default: false }, evaluation: EvaluationFields, similarityFlags: [{ otherSubmissionId: Schema.Types.ObjectId, score: Number }] }, opts);
+const SubmissionSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), assignmentId: oid("Assignment"), problemId: { type: Schema.Types.ObjectId, required: true }, studentId: oid("User"), language: { type: String, enum: ["JAVA", "CPP", "PYTHON", "JAVASCRIPT"] }, status: { type: String, enum: ["SUBMITTED", "AWAITING_PEER_REVIEW", "AWAITING_INSTRUCTOR_REVIEW", "APPROVED", "CHANGES_REQUESTED", "REJECTED", "RESUBMITTED"], default: "SUBMITTED" }, versions: [{ code: String, link: String, confidence: { type: String, enum: ["GUESSED", "UNSURE", "SURE"] }, explanation: String, leetcodeUrl: String, audioUrl: String, submittedAt: { type: Date, default: Date.now }, evaluation: EvaluationFields, comments: [{ line: Number, text: String, authorId: { type: Schema.Types.ObjectId, ref: "User" }, createdAt: { type: Date, default: Date.now } }] }], late: { type: Boolean, default: false }, evaluation: EvaluationFields, similarityFlags: [{ otherSubmissionId: Schema.Types.ObjectId, score: Number }] }, opts);
 SubmissionSchema.index({ assignmentId: 1, problemId: 1, studentId: 1 }, { unique: true });
 SubmissionSchema.index({ institutionId: 1, cohortId: 1, status: 1 });
 
@@ -66,7 +71,7 @@ export const Notification = models.Notification || model("Notification", Notific
 const AuditSchema = new Schema({ institutionId: oid("Institution"), actorId: oid("User"), actorName: String, action: { type: String, required: true, index: true }, targetType: String, targetId: Schema.Types.ObjectId, summary: String }, { timestamps: { createdAt: true, updatedAt: false } });
 AuditSchema.index({ institutionId: 1, createdAt: -1 });
 
-const PostSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), targetType: { type: String, enum: ["ASSIGNMENT", "SESSION"], required: true }, targetId: { type: Schema.Types.ObjectId, required: true }, parentId: { type: Schema.Types.ObjectId, ref: "Post" }, authorId: oid("User"), body: { type: String, required: true } }, opts);
+const PostSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), targetType: { type: String, enum: ["ASSIGNMENT", "SESSION"], required: true }, targetId: { type: Schema.Types.ObjectId, required: true }, parentId: { type: Schema.Types.ObjectId, ref: "Post" }, authorId: oid("User"), body: { type: String, required: true }, resolvedAt: Date }, opts);
 PostSchema.index({ targetType: 1, targetId: 1, createdAt: 1 });
 
 const AbsenceSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), sessionId: oid("Session"), studentId: oid("User"), reason: { type: String, required: true }, status: { type: String, enum: ["PENDING", "APPROVED", "DECLINED"], default: "PENDING" }, decidedBy: { type: Schema.Types.ObjectId, ref: "User" }, decidedAt: Date }, opts);
@@ -76,7 +81,7 @@ AbsenceSchema.index({ sessionId: 1, studentId: 1 }, { unique: true });
 const ReminderSchema = new Schema({ key: { type: String, required: true, unique: true }, createdAt: { type: Date, default: Date.now, expires: 60 * 60 * 24 * 90 } });
 
 // Short practice problems staff add to the pool; each cohort gets one per day, in rotation.
-const PracticeSchema = new Schema({ institutionId: oid("Institution"), courseId: { type: Schema.Types.ObjectId, ref: "Course", index: true }, title: { type: String, required: true }, url: String, difficulty: { type: String, enum: ["EASY", "MEDIUM", "HARD"], default: "EASY" }, createdBy: { type: Schema.Types.ObjectId, ref: "User" } }, opts);
+const PracticeSchema = new Schema({ institutionId: oid("Institution"), courseId: { type: Schema.Types.ObjectId, ref: "Course", index: true }, tags: [String], title: { type: String, required: true }, url: String, difficulty: { type: String, enum: ["EASY", "MEDIUM", "HARD"], default: "EASY" }, createdBy: { type: Schema.Types.ObjectId, ref: "User" } }, opts);
 const DailySolveSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), studentId: oid("User"), day: { type: String, required: true }, practiceId: oid("Practice") }, opts);
 DailySolveSchema.index({ studentId: 1, day: 1 }, { unique: true });
 DailySolveSchema.index({ cohortId: 1, day: 1 });
@@ -94,12 +99,35 @@ const QuizSchema = new Schema({
   questions: [{ text: String, options: [String], answer: Number, points: { type: Number, default: 1 } }],
 }, opts);
 // One attempt per student. answers holds the chosen option for each question, -1 where none was chosen.
-const QuizAttemptSchema = new Schema({ quizId: oid("Quiz"), studentId: oid("User"), institutionId: oid("Institution"), cohortId: oid("Cohort"), startedAt: { type: Date, required: true }, submittedAt: Date, answers: [Number], score: Number, total: Number, overtime: Boolean }, opts);
+const QuizAttemptSchema = new Schema({ quizId: oid("Quiz"), studentId: oid("User"), institutionId: oid("Institution"), cohortId: oid("Cohort"), startedAt: { type: Date, required: true }, submittedAt: Date, answers: [Number], confidence: [Number], score: Number, total: Number, overtime: Boolean }, opts);
 QuizAttemptSchema.index({ quizId: 1, studentId: 1 }, { unique: true });
 export const Quiz = models.Quiz || model("Quiz", QuizSchema);
 export const QuizAttempt = models.QuizAttempt || model("QuizAttempt", QuizAttemptSchema);
 const AnnouncementSchema = new Schema({ institutionId: oid("Institution"), cohortId: { type: Schema.Types.ObjectId, ref: "Cohort", index: true }, authorId: oid("User"), title: { type: String, required: true }, body: { type: String, required: true }, pinned: { type: Boolean, default: false } }, opts);
 export const Announcement = models.Announcement || model("Announcement", AnnouncementSchema);
+// What a student did that no other record captures: signing in, opening a module, a note, a problem.
+const ActivitySchema = new Schema({ institutionId: oid("Institution"), cohortId: { type: Schema.Types.ObjectId, ref: "Cohort" }, userId: oid("User"), type: { type: String, enum: ["LOGIN", "MODULE_VIEW", "MATERIAL_OPEN", "PROBLEM_OPEN"], required: true }, label: String, link: String, refId: String, at: { type: Date, default: Date.now } }, opts);
+ActivitySchema.index({ userId: 1, at: -1 });
+ActivitySchema.index({ institutionId: 1, type: 1, refId: 1 });
+const HintUseSchema = new Schema({ institutionId: oid("Institution"), studentId: oid("User"), assignmentId: oid("Assignment"), problemId: { type: Schema.Types.ObjectId, required: true }, count: { type: Number, default: 0 } }, opts);
+HintUseSchema.index({ studentId: 1, assignmentId: 1, problemId: 1 }, { unique: true });
+// An approved problem coming back for another go from memory. stage 0, 1, 2 = due 3, 7 and 21 days after the last success.
+const RevisionSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), studentId: oid("User"), assignmentId: oid("Assignment"), problemId: { type: Schema.Types.ObjectId, required: true }, title: String, url: String, stage: { type: Number, default: 0 }, dueAt: { type: Date, required: true }, doneAt: Date, history: [{ at: Date, remembered: Boolean }] }, opts);
+RevisionSchema.index({ studentId: 1, assignmentId: 1, problemId: 1 }, { unique: true });
+const MistakeSchema = new Schema({ institutionId: oid("Institution"), cohortId: { type: Schema.Types.ObjectId, ref: "Cohort" }, studentId: oid("User"), submissionId: { type: Schema.Types.ObjectId, ref: "Submission" }, problemTitle: String, category: { type: String, required: true }, note: { type: String, required: true } }, opts);
+MistakeSchema.index({ studentId: 1, createdAt: -1 });
+const MockRoundSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), createdBy: oid("User"), title: { type: String, required: true }, dueAt: Date, notes: String,
+  pairs: [{ a: { type: Schema.Types.ObjectId, ref: "User" }, b: { type: Schema.Types.ObjectId, ref: "User" }, c: { type: Schema.Types.ObjectId, ref: "User" } }],
+  feedback: [{ from: { type: Schema.Types.ObjectId, ref: "User" }, to: { type: Schema.Types.ObjectId, ref: "User" }, problemSolving: Number, communication: Number, code: Number, comment: String, at: Date }] }, opts);
+// week is the index from engage.weekIndex, so there is one answer per student per week.
+const PulseSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), studentId: oid("User"), week: { type: Number, required: true }, difficulty: { type: Number, min: 1, max: 5, required: true }, confidence: { type: Number, min: 1, max: 5, required: true }, note: String }, opts);
+PulseSchema.index({ studentId: 1, week: 1 }, { unique: true });
+export const Activity = models.Activity || model("Activity", ActivitySchema);
+export const HintUse = models.HintUse || model("HintUse", HintUseSchema);
+export const Revision = models.Revision || model("Revision", RevisionSchema);
+export const Mistake = models.Mistake || model("Mistake", MistakeSchema);
+export const MockRound = models.MockRound || model("MockRound", MockRoundSchema);
+export const Pulse = models.Pulse || model("Pulse", PulseSchema);
 export const Course = models.Course || model("Course", CourseSchema);
 export const Practice = models.Practice || model("Practice", PracticeSchema);
 export const DailySolve = models.DailySolve || model("DailySolve", DailySolveSchema);

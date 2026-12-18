@@ -18,12 +18,12 @@ type Row = { _id: unknown; name: string; description?: string; objectives?: stri
 function ModuleFields({ module: m, nextOrder }: { module?: Row; nextOrder?: number }) {
   return (
     <>
-      <label className="field">Name<input name="name" minLength={2} required defaultValue={m?.name} /></label>
-      <label className="field">Description <span className="optional">optional</span><textarea name="description" rows={2} defaultValue={m?.description} /></label>
+      <label className="field"><span>Name<b className="req" aria-hidden="true">*</b></span><input name="name" minLength={2} required defaultValue={m?.name} /></label>
+      <label className="field">Description <textarea name="description" rows={2} defaultValue={m?.description} /></label>
       <label className="field">Objectives <span className="optional">one per line</span><textarea name="objectives" rows={3} data-lines="" defaultValue={m?.objectives?.join("\n")} /></label>
       <div className="form-row">
-        <label className="field">Position in path<input name="order" type="number" min={1} max={999} required defaultValue={m?.order ?? nextOrder} /></label>
-        <label className="field">Verified problems to complete<input name="minimumVerified" type="number" min={1} max={100} required defaultValue={m?.minimumVerified ?? 3} /></label>
+        <label className="field"><span>Position in path<b className="req" aria-hidden="true">*</b></span><input name="order" type="number" min={1} max={999} required defaultValue={m?.order ?? nextOrder} /></label>
+        <label className="field"><span>Verified problems to complete<b className="req" aria-hidden="true">*</b></span><input name="minimumVerified" type="number" min={1} max={100} required defaultValue={m?.minimumVerified ?? 3} /></label>
       </div>
       <label className="field">Visibility
         <select name="status" defaultValue={m?.status ?? "PUBLISHED"}><option value="PUBLISHED">Published</option><option value="DRAFT">Draft (hidden from students)</option></select>
@@ -35,8 +35,8 @@ function ModuleFields({ module: m, nextOrder }: { module?: Row; nextOrder?: numb
 function CourseFields({ course }: { course?: CourseRow }) {
   return (
     <>
-      <label className="field">Name<input name="name" minLength={2} maxLength={80} required defaultValue={course?.name} placeholder="React and web development" /></label>
-      <label className="field">Description <span className="optional">optional</span><textarea name="description" rows={2} maxLength={500} defaultValue={course?.description} /></label>
+      <label className="field"><span>Name<b className="req" aria-hidden="true">*</b></span><input name="name" minLength={2} maxLength={80} required defaultValue={course?.name} placeholder="React and web development" /></label>
+      <label className="field">Description <textarea name="description" rows={2} maxLength={500} defaultValue={course?.description} /></label>
       <label className="field">Rubric <span className="optional">one criterion per line as Name: marks. Leave blank to use the institution&apos;s rubric.</span>
         <textarea name="rubric" rows={3} data-lines="" defaultValue={course?.rubric?.map(c => `${c.label}: ${c.max}`).join("\n")} placeholder={"Works as specified: 50\nCode quality: 30\nDesign: 20"} />
       </label>
@@ -130,9 +130,9 @@ export default async function Curriculum({ searchParams }: { searchParams: Promi
             <h2>Daily problems</h2>
             <Modal label="Add problem" title="Add a daily problem">
               <ApiForm action="/api/practice" submitLabel="Add problem" success="Added to the daily pool">
-                <label className="field">Title<input name="title" minLength={2} maxLength={120} required placeholder="Valid Parentheses" /></label>
+                <label className="field"><span>Title<b className="req" aria-hidden="true">*</b></span><input name="title" minLength={2} maxLength={120} required placeholder="Valid Parentheses" /></label>
                 <input type="hidden" name="courseId" value={courseId} />
-                <label className="field">Link <span className="optional">optional, for example a LeetCode problem page</span><input name="url" type="url" placeholder="https://leetcode.com/problems/valid-parentheses/" /></label>
+                <label className="field">Link <span className="optional">for example a LeetCode problem page</span><input name="url" type="url" placeholder="https://leetcode.com/problems/valid-parentheses/" /></label>
                 <label className="field">Difficulty
                   <select name="difficulty" defaultValue="EASY"><option value="EASY">Easy</option><option value="MEDIUM">Medium</option><option value="HARD">Hard</option></select>
                 </label>

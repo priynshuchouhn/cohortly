@@ -10,10 +10,13 @@ import { LocalTime } from "@/components/date-time-input";
 import { StatusPill } from "@/components/status-pill";
 import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
-import { Assignment, Module, Session, Submission, Upload, Quiz } from "@/lib/models";
+import { Assignment, Module, Session, Submission, Upload, Quiz, Cohort, User } from "@/lib/models";
 import { eligibility, staffCohortIds, submissionWindow } from "@/lib/services";
 import { getSettings } from "@/lib/settings";
 import { courseFor } from "@/lib/courses";
+import { logActivity } from "@/lib/activity";
+import { materialUsage } from "@/lib/behaviour";
+import { TrackedDetails, TrackedLink, VideoPlayer } from "@/components/track";
 import { objectId } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +41,15 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
   // Drafts are for staff to prepare; students do not see them.
   if (!mod || (student && mod.status === "DRAFT")) notFound();
   if (student && String(mod.courseId) !== String((await courseFor(me.institutionId, me.cohortId))._id)) notFound();
+  await logActivity(me, { type: "MODULE_VIEW", label: mod.name, link: `/curriculum/${id}`, refId: id, quietMinutes: 60 });
+  // Staff see how many of their students opened the module and each thing in it.
+  let usage: Awaited<ReturnType<typeof materialUsage>> | null = null;
+  if (!student) {
+    const allowed = await staffCohortIds(me);
+    const cohortIds = await Cohort.find({ institutionId: me.institutionId, courseId: mod.courseId, ...(allowed ? { _id: { $in: allowed } } : {}) }).distinct("_id");
+    usage = await materialUsage(me.institutionId, id, await User.find({ institutionId: me.institutionId, cohortId: { $in: cohortIds }, role: "STUDENT", status: "ACTIVE" }).distinct("_id"));
+  }
+  const openedBy = (key: string) => (usage && usage.students ? <span className="metric-note usage">Opened by {usage.opened(key)} of {usage.students}</span> : null);
   const quizzes: { _id: unknown; title: string; status: string; timeLimitMinutes?: number; questions: unknown[] }[] = await Quiz.find({ institutionId: me.institutionId, moduleId: mod._id, ...(student ? { cohortId: me.cohortId ?? null, status: "PUBLISHED" } : {}) }).select("title status timeLimitMinutes questions._id").sort({ createdAt: 1 }).lean();
 
   const state = student ? (await eligibility(me.id, me.institutionId)).find((m: { _id: unknown }) => String(m._id) === id) : null;
@@ -66,11 +78,11 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
   const isPdf = (n: Note) => n.kind === "FILE" && pdfs.has(fileId(n.url) ?? "");
   const firstPdf = [...notes, ...withNotes.flatMap(s => s.shared)].find(isPdf);
   const viewer = (n: Note) => isPdf(n) && (
-    <details className="pdf" open={n === firstPdf}>
+    <TrackedDetails className="pdf" open={n === firstPdf} moduleId={id} item={`note:${n.url.slice(-24)}`} label={n.title}>
       <summary>Read here</summary>
       <iframe src={`${n.url}#view=FitH&navpanes=0`} title={n.title} loading="lazy" />
       <p className="metric-note">Not showing? <a className="link" href={n.url} target="_blank" rel="noreferrer">Open the PDF in a new tab</a>. Phones often cannot show PDFs inside a page.</p>
-    </details>
+    </TrackedDetails>
   );
   const several = !student && new Set(sessions.map(s => s.cohortId?.name)).size > 1;
   const action = `/api/modules/${id}/materials`;
@@ -85,7 +97,7 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
       <PageHeader
         back={{ href: "/curriculum", label: "Curriculum" }}
         title={mod.name}
-        subtitle={`Module ${mod.order}${mod.status === "DRAFT" ? " · draft, hidden from students" : ""}${mod.description ? ` · ${mod.description}` : ""}`}
+        subtitle={`Module ${mod.order}${mod.status === "DRAFT" ? " · draft, hidden from students" : ""}${mod.description ? ` · ${mod.description}` : ""}${usage && usage.students ? ` · opened by ${usage.viewed} of ${usage.students} students` : ""}`}
       />
       {locked && <p className="notice"><LockKeyhole aria-hidden="true" />This module is locked. Finish the module before it to open its assignments. You can still read the notes and watch the videos.</p>}
       <div className="detail-grid">
@@ -97,8 +109,8 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
                 <Modal label="Add video" title="Add a YouTube video" link>
                   <ApiForm action={action} submitLabel="Add video" success="Video added">
                     <input type="hidden" name="type" value="VIDEO" />
-                    <label className="field">Title<input name="title" minLength={2} maxLength={120} required placeholder="Sliding window explained" /></label>
-                    <label className="field">YouTube link<input name="url" type="url" required placeholder="https://www.youtube.com/watch?v=…" /></label>
+                    <label className="field"><span>Title<b className="req" aria-hidden="true">*</b></span><input name="title" minLength={2} maxLength={120} required placeholder="Sliding window explained" /></label>
+                    <label className="field"><span>YouTube link<b className="req" aria-hidden="true">*</b></span><input name="url" type="url" required placeholder="https://www.youtube.com/watch?v=…" /></label>
                   </ApiForm>
                 </Modal>
               )}
@@ -108,9 +120,9 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
                 {videos.map(v => (
                   <figure key={String(v._id)}>
                     <div className="video-frame">
-                      <iframe src={`https://www.youtube-nocookie.com/embed/${v.youtubeId}`} title={v.title} loading="lazy" allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
+                      <VideoPlayer moduleId={id} item={`video:${v._id}`} youtubeId={v.youtubeId} title={v.title} />
                     </div>
-                    <figcaption><span>{v.title}</span>{!student && remove("VIDEO", v._id, v.title)}</figcaption>
+                    <figcaption><span>{v.title}</span>{openedBy(`video:${v._id}`)}{!student && remove("VIDEO", v._id, v.title)}</figcaption>
                   </figure>
                 ))}
               </div>
@@ -124,7 +136,7 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
                 <Modal label="Add notes" title="Add notes" link>
                   <ApiForm action={action} submitLabel="Add notes" success="Notes added">
                     <input type="hidden" name="type" value="NOTE" />
-                    <label className="field">Title<input name="title" minLength={2} maxLength={120} required placeholder="Week 2 class notes" /></label>
+                    <label className="field"><span>Title<b className="req" aria-hidden="true">*</b></span><input name="title" minLength={2} maxLength={120} required placeholder="Week 2 class notes" /></label>
                     <FileField name="uploadId" kind="RESOURCE" label="File (PDF, image, text, zip, slides or document, up to 8 MB)" accept=".pdf,.png,.jpg,.jpeg,.txt,.md,.zip,.pptx,.docx" />
                     <label className="field">Link <span className="optional">instead of a file</span><input name="url" type="url" placeholder="https://…" /></label>
                   </ApiForm>
@@ -137,7 +149,7 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
                 <div className="problem">
                   <div className="with-icon">
                     {n.kind === "FILE" ? <FileText aria-hidden="true" /> : <Link2 aria-hidden="true" />}
-                    <div><a className="row-link" href={n.url} target="_blank" rel="noreferrer">{n.title}</a><span className="metric-note">{isPdf(n) ? "PDF" : n.kind === "FILE" ? "File" : "Link"}</span></div>
+                    <div><TrackedLink className="row-link" moduleId={id} item={`note:${n.url.slice(-24)}`} label={n.title} href={n.url}>{n.title}</TrackedLink>{openedBy(`note:${n.url.slice(-24)}`)}<span className="metric-note">{isPdf(n) ? "PDF" : n.kind === "FILE" ? "File" : "Link"}</span></div>
                   </div>
                   {!student && remove("NOTE", n._id, n.title)}
                 </div>
@@ -232,8 +244,8 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
                 <Modal label="Add question" title="Add a practice question" link>
                   <ApiForm action={action} submitLabel="Add question" success="Question added">
                     <input type="hidden" name="type" value="PRACTICE" />
-                    <label className="field">Title<input name="title" minLength={2} maxLength={120} required placeholder="Longest Substring Without Repeating Characters" /></label>
-                    <label className="field">Link <span className="optional">optional</span><input name="url" type="url" placeholder="https://leetcode.com/problems/…" /></label>
+                    <label className="field"><span>Title<b className="req" aria-hidden="true">*</b></span><input name="title" minLength={2} maxLength={120} required placeholder="Longest Substring Without Repeating Characters" /></label>
+                    <label className="field">Link <input name="url" type="url" placeholder="https://leetcode.com/problems/…" /></label>
                     <label className="field">Difficulty
                       <select name="difficulty" defaultValue="EASY"><option value="EASY">Easy</option><option value="MEDIUM">Medium</option><option value="HARD">Hard</option></select>
                     </label>
@@ -245,9 +257,10 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
               {practice.map(q => (
                 <div className="problem" key={String(q._id)}>
                   <div>
-                    {q.url ? <a className="row-link" href={q.url} target="_blank" rel="noreferrer">{q.title} <ExternalLink size={13} aria-hidden="true" /></a> : <strong>{q.title}</strong>}
+                    {q.url ? <TrackedLink className="row-link" moduleId={id} item={`practice:${q._id}`} label={q.title} href={q.url}>{q.title} <ExternalLink size={13} aria-hidden="true" /></TrackedLink> : <strong>{q.title}</strong>}
                     <span className={`pill ${tone(q.difficulty)}`} style={{ marginTop: 6 }}>{(q.difficulty ?? "EASY").toLowerCase()}</span>
                   </div>
+                  {openedBy(`practice:${q._id}`)}
                   {!student && remove("PRACTICE", q._id, q.title)}
                 </div>
               ))}
