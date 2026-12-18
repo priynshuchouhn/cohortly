@@ -1,0 +1,88 @@
+import { redirect } from "next/navigation";
+import { format } from "date-fns";
+import { PageHeader } from "@/components/page-header";
+import { CohortChips, pickCohort } from "@/components/cohort-chips";
+import { AttendanceChart, StatusChart } from "@/components/analytics-charts";
+import { currentUser } from "@/lib/auth";
+import { connectDb } from "@/lib/db";
+import { Cohort } from "@/lib/models";
+import { cohortReport } from "@/lib/reports";
+import { staffCohortIds } from "@/lib/services";
+
+export const dynamic = "force-dynamic";
+
+const percent = (value: number | null) => (value === null ? "—" : `${Math.round(value * 100)}%`);
+
+export default async function Analytics({ searchParams }: { searchParams: Promise<{ cohort?: string }> }) {
+  const me = (await currentUser())!;
+  if (me.role === "STUDENT") redirect("/dashboard");
+  await connectDb();
+  const ids = await staffCohortIds(me);
+  const query: Record<string, unknown> = { institutionId: me.institutionId };
+  if (ids) query._id = { $in: ids };
+  const cohorts: { _id: unknown; name: string }[] = await Cohort.find(query).select("name").sort({ name: 1 }).lean();
+  const cohort = pickCohort(cohorts, (await searchParams).cohort);
+  if (!cohort) {
+    return <><PageHeader title="Program analytics" subtitle="Evidence from attendance, submissions, and verified progress" /><div className="panel empty">No cohorts to analyse yet.</div></>;
+  }
+  const cohortId = String(cohort._id);
+  const report = await cohortReport(me.institutionId, cohortId);
+  const rated = report.students.filter(s => s.attendanceRate !== null);
+  const averageAttendance = rated.length ? rated.reduce((n, s) => n + s.attendanceRate!, 0) / rated.length : null;
+  const atRisk = report.students.filter(s => s.atRisk);
+  const totalSubmissions = Object.values(report.statusCounts).reduce((a, b) => a + b, 0);
+  const statuses = Object.entries(report.statusCounts).map(([status, count]) => ({ status: status.toLowerCase().replaceAll("_", " "), count })).sort((a, b) => b.count - a.count);
+  const sessions = report.sessions.map(s => ({ label: format(new Date(s.startsAt), "d MMM"), title: s.title, rate: s.rate }));
+  const exportLink = (type: string) => `/api/export?cohort=${cohortId}&type=${type}`;
+
+  return (
+    <>
+      <PageHeader
+        title="Program analytics"
+        subtitle={`${cohort.name} · attendance, submissions, and verified progress`}
+        action={
+          <>
+            <a className="button secondary" href={exportLink("students")} download>Students CSV</a>
+            <a className="button secondary" href={exportLink("attendance")} download>Attendance CSV</a>
+            <a className="button secondary" href={exportLink("submissions")} download>Submissions CSV</a>
+          </>
+        }
+      />
+      <CohortChips base="/analytics" cohorts={cohorts} selected={cohortId} />
+      <section className="grid metrics">
+        <div className="metric"><span className="metric-label">Students</span><strong className="metric-value">{report.students.length}</strong><span className="metric-note">Active in this cohort</span></div>
+        <div className="metric"><span className="metric-label">Average attendance</span><strong className="metric-value">{percent(averageAttendance)}</strong><span className="metric-note">Across {report.sessions.length} past sessions</span></div>
+        <div className="metric"><span className="metric-label">Submissions</span><strong className="metric-value">{totalSubmissions}</strong><span className="metric-note">{report.statusCounts.APPROVED ?? 0} approved</span></div>
+        <div className="metric"><span className="metric-label">Need support</span><strong className="metric-value">{atRisk.length}</strong><span className="metric-note">Low attendance or no verified work</span></div>
+      </section>
+      <section className="grid dashboard-grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(320px,1fr))", marginBottom: 18 }}>
+        <div className="panel">
+          <div className="panel-head"><h2>Attendance by session</h2></div>
+          {sessions.length ? <AttendanceChart data={sessions} /> : <div className="empty">No sessions have finished yet.</div>}
+        </div>
+        <div className="panel">
+          <div className="panel-head"><h2>Submissions by status</h2></div>
+          {statuses.length ? <StatusChart data={statuses} /> : <div className="empty">No submissions yet.</div>}
+        </div>
+      </section>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>Student</th><th>Attendance</th><th>Verified</th><th>Points</th><th>Awaiting review</th><th>Needs changes</th><th>Signal</th></tr></thead>
+          <tbody>
+            {report.students.length ? [...report.students].sort((a, b) => Number(b.atRisk) - Number(a.atRisk) || a.name.localeCompare(b.name)).map(s => (
+              <tr key={s.id}>
+                <td><strong>{s.name}</strong><br /><span className="metric-note">{s.email}</span></td>
+                <td>{percent(s.attendanceRate)}<span className="metric-note"> · {s.attended}/{s.sessionsHeld}</span></td>
+                <td>{s.verified}</td>
+                <td>{s.points}</td>
+                <td>{s.waiting}</td>
+                <td>{s.needsChanges}</td>
+                <td>{s.atRisk ? <span className="pill amber" title={s.reasons.join("; ")}>{s.reasons.join("; ")}</span> : <span className="pill">on track</span>}</td>
+              </tr>
+            )) : <tr><td colSpan={7} className="empty">No active students in this cohort.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}

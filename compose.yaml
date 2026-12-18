@@ -1,0 +1,34 @@
+name: cohortly
+
+services:
+  mongodb:
+    image: mongo:8.0
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: cohortly
+      MONGO_INITDB_ROOT_PASSWORD: cohortly-dev-password
+      MONGO_INITDB_DATABASE: cohortly
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - cohortly_mongodb_data:/data/db
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --quiet
+        - --username
+        - cohortly
+        - --password
+        - cohortly-dev-password
+        - --authenticationDatabase
+        - admin
+        - --eval
+        - db.adminCommand('ping').ok
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  cohortly_mongodb_data:

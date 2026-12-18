@@ -1,0 +1,124 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { PageHeader } from "@/components/page-header";
+import { Modal } from "@/components/modal";
+import { ApiForm } from "@/components/api-form";
+import { ActionButton } from "@/components/action-button";
+import { FileField } from "@/components/file-field";
+import { DateTimeInput, LocalTime } from "@/components/date-time-input";
+import { currentUser } from "@/lib/auth";
+import { connectDb } from "@/lib/db";
+import { Attendance, Module, Session } from "@/lib/models";
+import { attendanceState, sessionScope } from "@/lib/services";
+import { objectId } from "@/lib/validation";
+
+export const dynamic = "force-dynamic";
+
+type Resource = { _id: unknown; title: string; url: string; kind?: string; published?: boolean };
+
+export default async function SessionDetail({ params }: { params: Promise<{ id: string }> }) {
+  const me = (await currentUser())!;
+  const { id } = await params;
+  if (!objectId.safeParse(id).success) notFound();
+  await connectDb();
+  const session = await Session.findOne({ ...sessionScope(me), _id: id }).populate("cohortId", "name").populate("instructorId", "name").populate("moduleId", "name").lean();
+  if (!session) notFound();
+
+  const student = me.role === "STUDENT";
+  const manage = me.role === "ADMIN" || String(session.instructorId?._id) === me.id;
+  const [modules, mine] = await Promise.all([
+    manage ? Module.find({ institutionId: me.institutionId }).select("name").sort({ order: 1 }).lean() : [],
+    student ? Attendance.findOne({ sessionId: id, studentId: me.id }).lean() : null,
+  ]);
+  const resources: Resource[] = (session.resources ?? []).filter((r: Resource) => !student || r.published !== false);
+  const state = attendanceState(session);
+  const live = session.status === "SCHEDULED" && (state === "ON_TIME" || state === "LATE");
+  const starts = new Date(session.startsAt).toISOString(), ends = new Date(session.endsAt).toISOString();
+
+  return (
+    <>
+      <PageHeader
+        title={session.title}
+        subtitle={`${session.cohortId?.name ?? ""} · ${session.instructorId?.name ?? ""}`}
+        action={
+          <>
+            {manage && session.status !== "CANCELLED" && <Link className={`button ${live ? "" : "secondary"}`} href={`/attendance/${id}`}>{live ? "Take attendance" : "Attendance"}</Link>}
+            {manage && (
+              <Modal label="Edit" title="Edit session" secondary>
+                <ApiForm action={`/api/sessions/${id}`} method="PATCH" submitLabel="Save changes" success="Session updated">
+                  <label className="field">Title<input name="title" minLength={3} required defaultValue={session.title} /></label>
+                  <div className="form-row">
+                    <label className="field">Starts<DateTimeInput name="startsAt" value={starts} required /></label>
+                    <label className="field">Ends<DateTimeInput name="endsAt" value={ends} required /></label>
+                  </div>
+                  <div className="form-row">
+                    <label className="field">Module
+                      <select name="moduleId" data-empty="null" defaultValue={session.moduleId ? String(session.moduleId._id) : ""}>
+                        <option value="">None</option>
+                        {modules.map((m: { _id: unknown; name: string }) => <option key={String(m._id)} value={String(m._id)}>{m.name}</option>)}
+                      </select>
+                    </label>
+                    <label className="field">Location<input name="location" data-empty="null" defaultValue={session.location} /></label>
+                  </div>
+                  <label className="field">Description<textarea name="description" data-empty="null" rows={2} defaultValue={session.description} /></label>
+                  <label className="field">Preparation<textarea name="preparation" data-empty="null" rows={2} defaultValue={session.preparation} /></label>
+                </ApiForm>
+              </Modal>
+            )}
+            {manage && session.status === "SCHEDULED" && (
+              <ActionButton action={`/api/sessions/${id}`} method="PATCH" body={{ status: "CANCELLED" }} label="Cancel session" className="button danger" confirm="Cancel this session? Students in the cohort will be notified." success="Session cancelled" />
+            )}
+            {manage && session.status === "CANCELLED" && (
+              <ActionButton action={`/api/sessions/${id}`} method="PATCH" body={{ status: "SCHEDULED" }} label="Restore session" success="Session restored" />
+            )}
+          </>
+        }
+      />
+      <div className="detail-grid">
+        <div className="stack">
+          <section className="panel">
+            <div className="panel-head">
+              <h2>Details</h2>
+              <span className={`pill ${session.status === "CANCELLED" ? "amber" : live ? "blue" : session.status === "COMPLETED" ? "grey" : ""}`}>{live ? "in progress" : session.status.toLowerCase()}</span>
+            </div>
+            <dl className="kv">
+              <dt>When</dt><dd><LocalTime value={starts} /> – <LocalTime value={ends} date={false} /></dd>
+              <dt>Where</dt><dd>{session.location || "Online"}</dd>
+              <dt>Module</dt><dd>{session.moduleId?.name ?? "—"}</dd>
+              {student && <><dt>Your attendance</dt><dd>{mine ? mine.status.toLowerCase() : state === "CLOSED" ? "not recorded" : "not yet"}</dd></>}
+            </dl>
+            {session.description && <p className="prose">{session.description}</p>}
+          </section>
+          {session.preparation && <section className="panel"><div className="panel-head"><h2>Before you come</h2></div><p className="prose" style={{ marginTop: 0 }}>{session.preparation}</p></section>}
+        </div>
+        <section className="panel">
+          <div className="panel-head">
+            <h2>Resources</h2>
+            {manage && (
+              <Modal label="Add" title="Add resource" link>
+                <ApiForm action={`/api/sessions/${id}/resources`} submitLabel="Add resource" success="Resource added">
+                  <label className="field">Title<input name="title" minLength={2} required placeholder="Slides, notes, recording…" /></label>
+                  <label className="field">Link <span className="optional">or upload a file below</span><input name="url" type="url" placeholder="https://…" /></label>
+                  <FileField name="uploadId" kind="RESOURCE" label="File (PDF, image, text, zip, slides or document, up to 8 MB)" accept=".pdf,.png,.jpg,.jpeg,.txt,.md,.zip,.pptx,.docx" />
+                  <label className="check"><input type="checkbox" name="published" defaultChecked /> Visible to students</label>
+                </ApiForm>
+              </Modal>
+            )}
+          </div>
+          <div className="problem-list">
+            {resources.length === 0 && <div className="empty" style={{ padding: 24 }}>Nothing shared yet.</div>}
+            {resources.map(r => (
+              <div className="problem" key={String(r._id)}>
+                <div>
+                  <a className="row-link" href={r.url} target="_blank" rel="noreferrer">{r.title}</a>
+                  <span className="metric-note">{r.kind === "FILE" ? "file" : "link"}{r.published === false ? " · hidden from students" : ""}</span>
+                </div>
+                {manage && <ActionButton action={`/api/sessions/${id}/resources?resource=${r._id}`} method="DELETE" label="Remove" className="plain-button row-link" confirm={`Remove "${r.title}"?`} success="Resource removed" />}
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+    </>
+  );
+}
