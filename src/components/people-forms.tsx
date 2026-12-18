@@ -93,7 +93,7 @@ export function EditPerson({ person: p, cohorts, link }: { person: PersonRow; co
             <select name="status" defaultValue={p.status === "ACTIVE" ? "ACTIVE" : "INACTIVE"}><option value="ACTIVE">Active</option><option value="INACTIVE">Deactivated (cannot sign in)</option></select>
           </label>
         </div>
-        <label className="field">LeetCode username<input name="leetcodeUsername" data-empty="null" defaultValue={p.leetcodeUsername} /></label>
+        {p.role === "STUDENT" && <label className="field">LeetCode username<input name="leetcodeUsername" data-empty="null" defaultValue={p.leetcodeUsername} /></label>}
         {p.role === "STUDENT" && <label className="field">Joined on <span className="optional">sessions and deadlines before this date are not counted against them</span><input name="enrollmentDate" type="date" defaultValue={day(p.enrollmentDate)} /></label>}
       </ApiForm>
       <div className="divider">or</div>

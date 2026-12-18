@@ -1,4 +1,5 @@
 "use client";
+import { Check, Copy } from "lucide-react";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -24,6 +25,7 @@ export function ApiForm({ action, method = "POST", submitLabel, success, redirec
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState(false);
   const [revealed, setRevealed] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -80,12 +82,39 @@ export function ApiForm({ action, method = "POST", submitLabel, success, redirec
     }
   }
 
+  async function copy() {
+    if (!revealed) return;
+    let done = false;
+    try {
+      await navigator.clipboard.writeText(revealed);
+      done = true;
+    } catch {
+      // Browsers that block the clipboard API (older ones, or pages inside a frame) still allow the older way.
+      const area = document.createElement("textarea");
+      area.value = revealed;
+      area.style.cssText = "position:fixed;opacity:0";
+      // Inside an open dialog, only elements within it can take focus.
+      (document.querySelector("dialog[open]") ?? document.body).appendChild(area);
+      area.select();
+      try { done = document.execCommand("copy"); } catch { done = false; }
+      area.remove();
+    }
+    if (!done) return void toast.error("Could not copy. Select the text and copy it yourself.");
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+
   if (revealed && reveal) {
     return (
       <div className="form">
         <div className="reveal">
           <span>{reveal.label}</span>
-          <code>{revealed}</code>
+          <div className="reveal-row">
+            <code>{revealed}</code>
+            <button type="button" className="button secondary small" onClick={copy} aria-live="polite">
+              {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />} {copied ? "Copied" : "Copy"}
+            </button>
+          </div>
           <p>{reveal.note}</p>
         </div>
         <button

@@ -874,3 +874,7 @@ a.pill { text-decoration: none; }
 .reminder-ask p { margin: 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
 .reminder-ask-actions { display: flex; gap: 8px; flex: none; }
 @media (max-width: 720px) { .reminder-ask { flex-direction: column; align-items: stretch; } .reminder-ask > svg { display: none; } .reminder-ask-actions .button { flex: 1; } }
+
+.reveal-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.reveal-row code { flex: 1; min-width: 0; }
+.reveal-row .button { flex: none; min-width: 92px; justify-content: center; }

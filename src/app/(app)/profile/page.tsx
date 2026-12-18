@@ -29,7 +29,7 @@ export default async function ProfilePage() {
   const level = progress?.summary.level;
   const initials = account.name.split(/\s+/).map((part: string) => part[0]).slice(0, 2).join("").toUpperCase();
   const links = [
-    account.leetcodeUsername && { label: "LeetCode", href: `https://leetcode.com/u/${account.leetcodeUsername}/` },
+    account.role === "STUDENT" && account.leetcodeUsername && { label: "LeetCode", href: `https://leetcode.com/u/${account.leetcodeUsername}/` },
     account.github && { label: "GitHub", href: account.github },
     account.linkedin && { label: "LinkedIn", href: account.linkedin },
   ].filter(Boolean) as { label: string; href: string }[];
@@ -58,7 +58,7 @@ export default async function ProfilePage() {
               <label className="field"><span>Full name<b className="req" aria-hidden="true">*</b></span><input name="name" required minLength={2} maxLength={80} defaultValue={account.name} autoComplete="name" /></label>
               <label className="field">About you<span className="optional">one or two lines</span><textarea name="bio" rows={3} maxLength={300} defaultValue={account.bio ?? ""} data-empty="null" /></label>
               <label className="field">Phone<input name="phone" type="tel" maxLength={20} defaultValue={account.phone ?? ""} autoComplete="tel" data-empty="null" /></label>
-              <label className="field">LeetCode username<input name="leetcodeUsername" maxLength={40} defaultValue={account.leetcodeUsername ?? ""} data-empty="null" /></label>
+              {account.role === "STUDENT" && <label className="field">LeetCode username<input name="leetcodeUsername" maxLength={40} defaultValue={account.leetcodeUsername ?? ""} data-empty="null" /></label>}
               <label className="field">GitHub link<input name="github" type="url" placeholder="https://github.com/username" defaultValue={account.github ?? ""} data-empty="null" /></label>
               <label className="field">LinkedIn link<input name="linkedin" type="url" placeholder="https://www.linkedin.com/in/username" defaultValue={account.linkedin ?? ""} data-empty="null" /></label>
             </ApiForm>
