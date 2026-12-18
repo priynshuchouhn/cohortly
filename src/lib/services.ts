@@ -2,11 +2,14 @@ import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import type { z } from "zod";
 import { connectDb } from "./db";
-import { Assignment, Attendance, Cohort, Institution, Module, Session, Submission, Upload, User } from "./models";
+import { Assignment, Attendance, Cohort, Module, Session, Submission, Upload, User } from "./models";
 import type { SessionUser } from "./auth";
 import { HttpError, notFound } from "./http";
 import { derivedKey } from "./secrets";
 import { notify } from "./notify";
+import { audit } from "./audit";
+import { getSettings } from "./settings";
+import type { inlineCommentSchema } from "./validation";
 import type { evaluationSchema, submissionSchema } from "./validation";
 
 type Query = Record<string, unknown>;
@@ -135,7 +138,7 @@ export async function eligibility(studentId: string, institutionId: string) {
     counts.set(moduleId, set);
   }
   let previousComplete = true;
-  return modules.map((m: { _id: unknown; minimumVerified?: number }, index: number) => {
+  return modules.map((m: { _id: unknown; name: string; order: number; description?: string; minimumVerified?: number }, index: number) => {
     const minimumVerified = Math.max(1, m.minimumVerified ?? 1);
     const verified = counts.get(String(m._id))?.size ?? 0;
     const unlocked = index === 0 || previousComplete;
@@ -181,6 +184,21 @@ export function similarity(a: string, b: string) {
 
 export const SIMILARITY_THRESHOLD = 0.85;
 
+type Deadlined = { deadline?: Date | string | null; extensions?: { studentId: unknown; deadline?: Date | string | null }[] };
+/** A student's own deadline: their extension if they have one, otherwise the assignment's. */
+export function effectiveDeadline(assignment: Deadlined, studentId: string) {
+  const extension = assignment.extensions?.find(e => String(e.studentId) === studentId)?.deadline;
+  const value = extension ?? assignment.deadline;
+  return value ? new Date(value) : null;
+}
+
+/** Whether a student may still submit, and whether doing so now would count as late. */
+export function submissionWindow(assignment: Deadlined, studentId: string, lateSubmissionDays: number, now = Date.now()) {
+  const deadline = effectiveDeadline(assignment, studentId);
+  if (!deadline || deadline.getTime() >= now) return { open: true, late: false, deadline };
+  return { open: now <= deadline.getTime() + lateSubmissionDays * 86_400_000, late: true, deadline };
+}
+
 /* ------------------------------------------------------------ submissions */
 
 export async function createSubmission(user: SessionUser, input: z.infer<typeof submissionSchema>) {
@@ -191,8 +209,13 @@ export async function createSubmission(user: SessionUser, input: z.infer<typeof 
   if (!assignment.problems?.some((p: { _id: unknown }) => String(p._id) === input.problemId)) {
     throw new HttpError(400, "That problem is not part of this assignment");
   }
-  if (assignment.deadline && new Date(assignment.deadline) < new Date()) {
-    throw new HttpError(409, "The deadline for this assignment has passed");
+  const settings = await getSettings(user.institutionId);
+  const deadline = effectiveDeadline(assignment, user.id);
+  let late = false;
+  if (deadline && deadline.getTime() < Date.now()) {
+    // Past the deadline, work is accepted only inside the institution's late window, and flagged.
+    if (Date.now() > deadline.getTime() + settings.lateSubmissionDays * 86_400_000) throw new HttpError(409, "The deadline for this assignment has passed");
+    late = true;
   }
   const moduleState = (await eligibility(user.id, user.institutionId)).find((m: { _id: unknown }) => String(m._id) === String(assignment.moduleId));
   if (!moduleState?.unlocked) throw new HttpError(403, "Complete the previous module to unlock this assignment");
@@ -210,7 +233,7 @@ export async function createSubmission(user: SessionUser, input: z.infer<typeof 
   let item = await Submission.findOne(key);
   const first = !item;
   if (!item) {
-    item = new Submission({ ...key, institutionId: user.institutionId, cohortId: user.cohortId, language: input.language, status: "AWAITING_INSTRUCTOR_REVIEW", versions: [version] });
+    item = new Submission({ ...key, institutionId: user.institutionId, cohortId: user.cohortId, language: input.language, status: "AWAITING_INSTRUCTOR_REVIEW", versions: [version], late });
   } else {
     if (item.status === "APPROVED") throw new HttpError(409, "This solution is already approved and cannot be replaced");
     // Versions are append-only. Feedback stays attached to the version it was given for.
@@ -222,6 +245,7 @@ export async function createSubmission(user: SessionUser, input: z.infer<typeof 
     item.versions.push(version);
     item.language = input.language;
     item.status = "RESUBMITTED";
+    item.late = late;
   }
 
   const others = await Submission.find({ assignmentId: input.assignmentId, problemId: input.problemId, studentId: { $ne: user.id } }).select("versions.code").lean();
@@ -241,12 +265,22 @@ export async function createSubmission(user: SessionUser, input: z.infer<typeof 
   return item;
 }
 
+
 export async function evaluateSubmission(user: SessionUser, id: string, input: z.infer<typeof evaluationSchema>) {
   await connectDb();
   const scope = { _id: id, ...(await submissionScope(user)) };
+  // With rubric scores, the mark is their total scaled to 100; each score is capped at its criterion's maximum.
+  let marks = input.marks ?? 0;
+  let rubric: { key: string; label: string; score: number; max: number }[] | undefined;
+  if (input.rubric && Object.keys(input.rubric).length) {
+    const criteria = (await getSettings(user.institutionId)).rubric;
+    rubric = criteria.map(c => ({ key: c.key, label: c.label, max: c.max, score: Math.min(c.max, input.rubric![c.key] ?? 0) }));
+    const total = rubric.reduce((n, c) => n + c.max, 0);
+    marks = total ? Math.round((rubric.reduce((n, c) => n + c.score, 0) / total) * 100) : 0;
+  }
   const item = await Submission.findOneAndUpdate(
     { ...scope, status: { $in: REVIEWABLE } },
-    { status: input.status, evaluation: { marks: input.marks, comments: input.comments, evaluatorId: user.id, evaluatedAt: new Date() } },
+    { status: input.status, evaluation: { marks, rubric, comments: input.comments, evaluatorId: user.id, evaluatedAt: new Date() } },
     { returnDocument: "after" }
   );
   if (!item) {
@@ -255,25 +289,54 @@ export async function evaluateSubmission(user: SessionUser, id: string, input: z
   }
   const outcome = { APPROVED: "approved", CHANGES_REQUESTED: "returned for changes", REJECTED: "rejected" }[input.status];
   await notify([item.studentId], { type: "EVALUATION", title: `Your solution was ${outcome}`, message: input.comments, link: `/submissions/${item._id}` });
+  await audit(user, { action: "submission.evaluate", targetType: "Submission", targetId: item._id, summary: `Marked a submission ${outcome} with ${marks}/100` });
   return item;
+}
+
+/** Puts an evaluated submission back in the queue. The earlier decision stays on the version it was given for. */
+export async function reopenSubmission(user: SessionUser, id: string) {
+  await connectDb();
+  const item = await Submission.findOne({ _id: id, ...(await submissionScope(user)), status: { $in: EVALUATED } });
+  if (!item) throw notFound("Evaluated submission");
+  const previous = `${item.status.toLowerCase().replaceAll("_", " ")}, ${item.evaluation?.marks ?? 0}/100`;
+  const last = item.versions[item.versions.length - 1];
+  if (last && item.evaluation?.evaluatedAt) last.evaluation = item.evaluation.toObject ? item.evaluation.toObject() : item.evaluation;
+  item.set("evaluation", undefined);
+  item.status = "AWAITING_INSTRUCTOR_REVIEW";
+  await item.save();
+  await notify([item.studentId], { type: "EVALUATION", title: "Your solution is being re-evaluated", link: `/submissions/${item._id}` });
+  await audit(user, { action: "submission.reopen", targetType: "Submission", targetId: item._id, summary: `Reopened a submission for re-evaluation (was ${previous})` });
+  return item;
+}
+
+export async function addInlineComment(user: SessionUser, id: string, input: z.infer<typeof inlineCommentSchema>) {
+  await connectDb();
+  const item = await Submission.findOne({ _id: id, ...(await submissionScope(user)) });
+  const version = item?.versions.id(input.versionId);
+  if (!item || !version) throw notFound("Submission");
+  if (input.line > (version.code ?? "").split("\n").length) throw new HttpError(400, "That line does not exist in this version");
+  version.comments.push({ line: input.line, text: input.text, authorId: user.id });
+  await item.save();
+  await notify([item.studentId], { type: "EVALUATION", title: `New comment on line ${input.line} of your solution`, message: input.text, link: `/submissions/${item._id}` });
+  return version.comments[version.comments.length - 1];
 }
 
 /* ------------------------------------------------------------- attendance */
 
-/** Attendance opens shortly before a session and closes when it ends. */
-export const ATTENDANCE_OPENS_BEFORE_MS = 15 * 60_000;
-export const LATE_AFTER_MS = 10 * 60_000;
+type AttendanceRules = { attendanceOpensBeforeMinutes: number; lateAfterMinutes: number };
+const DEFAULT_RULES: AttendanceRules = { attendanceOpensBeforeMinutes: 15, lateAfterMinutes: 10 };
 
-export function attendanceState(session: { startsAt: Date | string; endsAt: Date | string }, now = Date.now()) {
+/** Attendance opens shortly before a session and closes when it ends. */
+export function attendanceState(session: { startsAt: Date | string; endsAt: Date | string }, now = Date.now(), rules: AttendanceRules = DEFAULT_RULES) {
   const start = new Date(session.startsAt).getTime(), end = new Date(session.endsAt).getTime();
-  if (now < start - ATTENDANCE_OPENS_BEFORE_MS) return "NOT_OPEN" as const;
+  if (now < start - rules.attendanceOpensBeforeMinutes * 60_000) return "NOT_OPEN" as const;
   if (now > end) return "CLOSED" as const;
-  return now > start + LATE_AFTER_MS ? ("LATE" as const) : ("ON_TIME" as const);
+  return now > start + rules.lateAfterMinutes * 60_000 ? ("LATE" as const) : ("ON_TIME" as const);
 }
 
-function assertAttendanceOpen(session: { startsAt: Date; endsAt: Date }) {
-  const state = attendanceState(session);
-  if (state === "NOT_OPEN") throw new HttpError(409, "Attendance opens 15 minutes before the session starts");
+function assertAttendanceOpen(session: { startsAt: Date; endsAt: Date }, rules: AttendanceRules) {
+  const state = attendanceState(session, Date.now(), rules);
+  if (state === "NOT_OPEN") throw new HttpError(409, `Attendance opens ${rules.attendanceOpensBeforeMinutes} minutes before the session starts`);
   if (state === "CLOSED") throw new HttpError(409, "Attendance for this session has closed");
   return state;
 }
@@ -284,9 +347,9 @@ export async function issueAttendanceToken(user: SessionUser, sessionId: string)
   if (user.role === "INSTRUCTOR") query.instructorId = user.id;
   const session = await Session.findOne(query);
   if (!session) throw notFound("Session");
-  assertAttendanceOpen(session);
-  const institution = await Institution.findById(user.institutionId).select("settings.attendanceTokenSeconds").lean();
-  const ttl = Math.min(120, Math.max(5, institution?.settings?.attendanceTokenSeconds ?? 15));
+  const settings = await getSettings(user.institutionId);
+  assertAttendanceOpen(session, settings);
+  const ttl = Math.min(120, Math.max(5, settings.attendanceTokenSeconds));
   return { token: attendanceToken(String(session._id), String(session.cohortId), ttl), expiresIn: ttl };
 }
 
@@ -298,7 +361,7 @@ export async function markAttendance(token: string, user: SessionUser) {
   await connectDb();
   const session = await Session.findOne({ _id: payload.sessionId, institutionId: user.institutionId, cohortId: user.cohortId, status: "SCHEDULED" });
   if (!session) throw new HttpError(409, "Attendance is not active for this session");
-  const state = assertAttendanceOpen(session);
+  const state = assertAttendanceOpen(session, await getSettings(user.institutionId));
   return Attendance.findOneAndUpdate(
     { sessionId: payload.sessionId, studentId: user.id },
     { $setOnInsert: { status: state === "LATE" ? "LATE" : "PRESENT", markedAt: new Date(), source: "QR" } },

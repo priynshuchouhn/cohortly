@@ -8,17 +8,17 @@ import { DateTimeInput } from "@/components/date-time-input";
 import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { Assignment, Cohort, Module, Submission } from "@/lib/models";
-import { eligibility, staffCohortIds, submissionScope } from "@/lib/services";
+import { eligibility, staffCohortIds, submissionScope, submissionWindow } from "@/lib/services";
+import { getSettings } from "@/lib/settings";
 
+import { StatusPill } from "@/components/status-pill";
 export const dynamic = "force-dynamic";
 
 type Problem = { _id: unknown; title?: string; url?: string; difficulty?: string; points?: number };
 type Option = { _id: unknown; name: string };
-type Row = { _id: unknown; title: string; deadline?: Date; instructions?: string; audioRequired?: boolean; peerReview?: boolean; problems: Problem[]; moduleId?: { _id: unknown; name?: string }; cohortId?: { name?: string } };
+type Row = { _id: unknown; title: string; extensions?: { studentId: unknown; deadline?: Date }[]; deadline?: Date; instructions?: string; audioRequired?: boolean; peerReview?: boolean; problems: Problem[]; moduleId?: { _id: unknown; name?: string }; cohortId?: { name?: string } };
 type Mine = { _id: unknown; assignmentId: unknown; problemId: unknown; status: string };
 
-const label = (status: string) => status.toLowerCase().replaceAll("_", " ");
-const tone = (status: string) => (status === "APPROVED" ? "" : status === "CHANGES_REQUESTED" || status === "REJECTED" ? "amber" : "blue");
 
 export default async function Assignments() {
   const me = (await currentUser())!;
@@ -39,12 +39,13 @@ export default async function Assignments() {
   ]);
   const unlocked = new Set(modules.filter((m: { unlocked: boolean }) => m.unlocked).map((m: { _id: unknown }) => String(m._id)));
   const now = new Date();
+  const settings = await getSettings(me.institutionId);
 
   return (
     <>
       <PageHeader
         title="Assignments"
-        subtitle={student ? "Problems set for your cohort" : "Work set for your cohorts and how much is in"}
+        subtitle={student ? "Problems your instructor has set. Submit a solution for each one." : "Work you have set, and how much has come in"}
         action={!student ? (
           <Modal label="New assignment" title="New assignment">
             {cohortOptions.length === 0 || moduleOptions.length === 0 ? (
@@ -66,15 +67,19 @@ export default async function Assignments() {
           </Modal>
         ) : undefined}
       />
-      {assignments.length === 0 && <div className="panel empty">No assignments have been set yet.</div>}
+      {assignments.length === 0 && <div className="panel empty"><h2>No assignments yet</h2><p>{student ? "When your instructor sets work, it will appear here." : "Use New assignment to set problems for a cohort."}</p></div>}
       <div className="stack">
         {assignments.map(a => {
-          const closed = Boolean(a.deadline && new Date(a.deadline) < now);
+          // Students are judged against their own deadline, including any extension and the late window.
+          const mineWindow = student ? submissionWindow(a, me.id, settings.lateSubmissionDays) : null;
+          const due = mineWindow ? mineWindow.deadline : a.deadline ? new Date(a.deadline) : null;
+          const closed = mineWindow ? !mineWindow.open : Boolean(due && due < now);
+          const extended = Boolean(student && a.extensions?.some(e => String(e.studentId) === me.id));
           const locked = student && !unlocked.has(String(a.moduleId?._id));
           return (
             <article className="panel" key={String(a._id)}>
               <div className="panel-head">
-                <h2>{a.title}</h2>
+                <h2><Link href={`/assignments/${a._id}`}>{a.title}</Link></h2>
                 <span className="actions">
                 {!student && (
                   <Modal label="Edit" title={`Edit ${a.title}`} link>
@@ -88,12 +93,14 @@ export default async function Assignments() {
                     </ApiForm>
                   </Modal>
                 )}
-                <span className={`pill ${closed ? "grey" : ""}`}>{a.deadline ? `${closed ? "Closed" : "Due"} ${format(new Date(a.deadline), "d MMM, h:mm a")}` : "No deadline"}</span>
+                <span className={`pill ${closed ? "grey" : mineWindow?.late ? "amber" : ""}`}>{due ? `${closed ? "Closed" : mineWindow?.late ? "Late until" : "Due"} ${format(mineWindow?.late && !closed ? new Date(due.getTime() + settings.lateSubmissionDays * 86_400_000) : due, "d MMM, h:mm a")}` : "No deadline"}</span>
+                {extended && <span className="pill blue">extended</span>}
                 </span>
               </div>
               <p className="meta"><span>{a.moduleId?.name ?? "No module"}</span>{!student && <span>{a.cohortId?.name}</span>}<span>{a.problems.length} {a.problems.length === 1 ? "problem" : "problems"}</span>{a.peerReview && <span>peer reviewed</span>}{a.audioRequired && <span>spoken explanation required</span>}</p>
               {a.instructions && <p className="prose">{a.instructions}</p>}
-              {locked && <p className="prose">Locked until you complete the previous module.</p>}
+              {locked && <p className="error" style={{ background: "var(--neutral-bg)", color: "var(--neutral)", marginTop: 10 }}>Locked. Finish the module before this one in Curriculum to open it.</p>}
+              <p style={{ margin: "10px 0 0" }}><Link className="link" href={`/assignments/${a._id}`}>{student ? "Questions and discussion" : "Discussion and extensions"}</Link></p>
               <div className="problem-list" style={{ marginTop: 14 }}>
                 {a.problems.map(p => {
                   const forProblem = submissions.filter(s => String(s.assignmentId) === String(a._id) && String(s.problemId) === String(p._id));
@@ -106,11 +113,11 @@ export default async function Assignments() {
                       </div>
                       {student ? (
                         mine ? (
-                          <Link href={`/submissions/${mine._id}`}><span className={`pill ${tone(mine.status)}`}>{label(mine.status)}</span></Link>
+                          <Link href={`/submissions/${mine._id}`}><StatusPill status={mine.status} /></Link>
                         ) : locked || closed ? (
-                          <span className="pill grey">{locked ? "locked" : "missed"}</span>
+                          <span className="pill grey">{locked ? "Locked" : "Deadline passed"}</span>
                         ) : (
-                          <Link className="button" href={`/submissions/new?assignment=${a._id}&problem=${p._id}`}>Submit</Link>
+                          <Link className="button small" href={`/submissions/new?assignment=${a._id}&problem=${p._id}`}>Submit solution</Link>
                         )
                       ) : (
                         <span className="metric-note">

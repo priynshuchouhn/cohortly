@@ -1,5 +1,6 @@
 import { PageHeader } from "@/components/page-header";
 import { MarkAttendance } from "@/components/mark-attendance";
+import { QrScanner } from "@/components/qr-scanner";
 import { currentUser } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -9,11 +10,11 @@ export default async function Attend({ searchParams }: { searchParams: Promise<{
   const { token } = await searchParams;
   return (
     <>
-      <PageHeader title="Attendance" subtitle="Check in to your session" />
+      <PageHeader title="Check in" subtitle="Mark yourself present at the session you are in" />
       {me.role !== "STUDENT" ? (
         <div className="panel empty"><h2>Only students check in</h2><p>Open a session from the calendar to show its attendance code.</p></div>
       ) : !token ? (
-        <div className="panel empty"><h2>Scan the code in the room</h2><p>Point your phone camera at the QR code your instructor is showing.</p></div>
+        <QrScanner />
       ) : (
         <MarkAttendance token={token} />
       )}

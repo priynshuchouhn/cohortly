@@ -8,6 +8,8 @@ import { connectDb } from "@/lib/db";
 import { Cohort, Module, Session, User } from "@/lib/models";
 import { attendanceState, sessionScope, staffCohortIds } from "@/lib/services";
 
+import { RepeatFields } from "@/components/repeat-fields";
+import { getSettings } from "@/lib/settings";
 export const dynamic = "force-dynamic";
 
 type Row = { _id: unknown; title: string; startsAt: Date; endsAt: Date; location?: string; status: string; cohortId?: { name?: string }; instructorId?: { _id: unknown; name?: string } };
@@ -26,17 +28,19 @@ export default async function Calendar() {
     (staff ? Module.find(institution).select("name").sort({ order: 1 }).lean() : []) as Promise<Option[]>,
   ]);
 
+  const settings = await getSettings(me.institutionId);
+
   return (
     <>
       <PageHeader
-        title="Academic calendar"
-        subtitle="Sessions and preparation work in one place"
+        title="Sessions"
+        subtitle={staff ? "Classes you run. Open one to take attendance or share resources." : "Your classes, with what to prepare for each"}
         action={staff ? (
           <Modal label="Schedule session" title="Schedule session">
             {cohorts.length === 0 ? (
               <p className="prose" style={{ marginTop: 0 }}>{me.role === "ADMIN" ? "Create a cohort on the People page first." : "You are not assigned to a cohort yet. Ask an administrator to add you to one."}</p>
             ) : (
-              <ApiForm action="/api/sessions" submitLabel="Schedule session" success="Session scheduled">
+              <ApiForm action="/api/sessions" submitLabel="Schedule session" success="Schedule saved">
                 <label className="field">Title<input name="title" minLength={3} required /></label>
                 <div className="form-row">
                   <label className="field">Cohort
@@ -61,16 +65,17 @@ export default async function Calendar() {
                   <label className="field">Location <span className="optional">optional</span><input name="location" placeholder="Lab 3, or leave blank for online" /></label>
                 </div>
                 <label className="field">Preparation <span className="optional">optional</span><textarea name="preparation" rows={2} /></label>
+                <RepeatFields />
               </ApiForm>
             )}
           </Modal>
         ) : undefined}
       />
       <div className="panel">
-        <div className="panel-head"><h2>Agenda</h2></div>
+        <div className="panel-head"><h2>Agenda</h2><Link className="link" href="/settings">Add to your calendar app</Link></div>
         <div className="session-list">
           {sessions.length ? sessions.map(s => {
-            const state = attendanceState(s);
+            const state = attendanceState(s, undefined, settings);
             const open = s.status === "SCHEDULED" && (state === "ON_TIME" || state === "LATE");
             const mine = me.role === "ADMIN" || String(s.instructorId?._id) === me.id;
             return (
@@ -90,7 +95,7 @@ export default async function Calendar() {
                 )}
               </article>
             );
-          }) : <div className="empty">No sessions scheduled yet.</div>}
+          }) : <div className="empty"><h2>No sessions yet</h2><p>{staff ? "Use Schedule session to add a class, or a whole weekly series at once." : "Your instructor has not scheduled any classes yet."}</p></div>}
         </div>
       </div>
     </>

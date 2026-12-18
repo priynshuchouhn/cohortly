@@ -4,6 +4,7 @@ import { connectDb } from "@/lib/db";
 import { Cohort } from "@/lib/models";
 import { cohortSchema } from "@/lib/validation";
 import { route } from "@/lib/http";
+import { audit } from "@/lib/audit";
 import { staffCohortIds } from "@/lib/services";
 
 export const GET = route(async req => {
@@ -21,5 +22,7 @@ export const POST = route(async req => {
   const user = await requireUser(req, ["ADMIN"]);
   const input = cohortSchema.parse(await req.json());
   await connectDb();
-  return NextResponse.json(await Cohort.create({ ...input, institutionId: user.institutionId }), { status: 201 });
+  const cohort = await Cohort.create({ ...input, institutionId: user.institutionId });
+  await audit(user, { action: "cohort.create", targetType: "Cohort", targetId: cohort._id, summary: `Created cohort "${input.name}"` });
+  return NextResponse.json(cohort, { status: 201 });
 });

@@ -4,11 +4,14 @@ import { Assignment, Attendance, Cohort, Institution, Module, Session, Upload, U
 import type { SessionUser } from "./auth";
 import { HttpError, forbidden, notFound } from "./http";
 import { notify, notifyCohortStudents } from "./notify";
+import { audit } from "./audit";
+import { criterionKey, getSettings } from "./settings";
 import { hashPassword, requireCohort, staffCohortIds, temporaryPassword } from "./services";
 import type {
   assignmentPatchSchema, assignmentSchema, cohortPatchSchema, manualAttendanceSchema, modulePatchSchema, moduleSchema,
-  personPatchSchema, resourceSchema, sessionPatchSchema,
+  extensionSchema, personPatchSchema, resourceSchema, sessionPatchSchema, sessionSchema, settingsSchema,
 } from "./validation";
+import { importRowSchema } from "./validation";
 
 const AFTER = { returnDocument: "after" as const, runValidators: true };
 
@@ -24,13 +27,16 @@ export async function requireCohortAccess(user: SessionUser, cohortId: unknown) 
 
 export async function createModule(user: SessionUser, input: z.infer<typeof moduleSchema>) {
   await connectDb();
-  return Module.create({ ...input, institutionId: user.institutionId });
+  const item = await Module.create({ ...input, institutionId: user.institutionId });
+  await audit(user, { action: "module.create", targetType: "Module", targetId: item._id, summary: `Added module "${input.name}"` });
+  return item;
 }
 
 export async function updateModule(user: SessionUser, id: string, input: z.infer<typeof modulePatchSchema>) {
   await connectDb();
   const item = await Module.findOneAndUpdate({ _id: id, institutionId: user.institutionId }, input, AFTER);
   if (!item) throw notFound("Module");
+  await audit(user, { action: "module.update", targetType: "Module", targetId: item._id, summary: `Edited module "${item.name}" (${Object.keys(input).join(", ")})` });
   return item;
 }
 
@@ -39,8 +45,8 @@ export async function updateModule(user: SessionUser, id: string, input: z.infer
 type ProblemInput = z.infer<typeof assignmentSchema>["problems"][number];
 
 async function withPoints(institutionId: string, problems: ProblemInput[]) {
-  const institution = await Institution.findById(institutionId).select("settings.points").lean();
-  const defaults = { EASY: institution?.settings?.points?.easy ?? 10, MEDIUM: institution?.settings?.points?.medium ?? 20, HARD: institution?.settings?.points?.hard ?? 30 };
+  const { points } = await getSettings(institutionId);
+  const defaults = { EASY: points.easy, MEDIUM: points.medium, HARD: points.hard };
   return problems.map(p => ({ title: p.title, url: p.url || undefined, difficulty: p.difficulty, points: p.points ?? defaults[p.difficulty] }));
 }
 
@@ -48,7 +54,8 @@ export async function createAssignment(user: SessionUser, input: z.infer<typeof 
   await requireCohortAccess(user, input.cohortId);
   if (!(await Module.exists({ _id: input.moduleId, institutionId: user.institutionId }))) throw new HttpError(400, "That module does not exist in your institution");
   const item = await Assignment.create({ ...input, institutionId: user.institutionId, problems: await withPoints(user.institutionId, input.problems) });
-  await notifyCohortStudents(user.institutionId, input.cohortId, { type: "ASSIGNMENT", title: `New assignment: ${input.title}`, message: `${input.problems.length} problems to solve.`, link: "/assignments" });
+  await notifyCohortStudents(user.institutionId, input.cohortId, { type: "ASSIGNMENT", title: `New assignment: ${input.title}`, message: `${input.problems.length} problems to solve.`, link: `/assignments/${item._id}` });
+  await audit(user, { action: "assignment.create", targetType: "Assignment", targetId: item._id, summary: `Set assignment "${input.title}"` });
   return item;
 }
 
@@ -65,6 +72,23 @@ export async function updateAssignment(user: SessionUser, id: string, input: z.i
   // Problems can be added but not removed, because submissions refer to them.
   if (input.addProblems?.length) item.problems.push(...(await withPoints(user.institutionId, input.addProblems)));
   await item.save();
+  await audit(user, { action: "assignment.update", targetType: "Assignment", targetId: item._id, summary: `Edited assignment "${item.title}" (${Object.keys(input).join(", ")})` });
+  return item;
+}
+
+/** Gives one student their own deadline, or removes it when the deadline is null. */
+export async function setExtension(user: SessionUser, id: string, input: z.infer<typeof extensionSchema>) {
+  await connectDb();
+  const item = await Assignment.findOne({ _id: id, institutionId: user.institutionId });
+  if (!item) throw notFound("Assignment");
+  await requireCohortAccess(user, item.cohortId);
+  const student = await User.findOne({ _id: input.studentId, institutionId: user.institutionId, cohortId: item.cohortId, role: "STUDENT" }).select("name").lean();
+  if (!student) throw new HttpError(400, "That student is not in this assignment's cohort");
+  item.extensions = item.extensions.filter((e: { studentId: unknown }) => String(e.studentId) !== input.studentId);
+  if (input.deadline) item.extensions.push({ studentId: input.studentId, deadline: input.deadline, reason: input.reason });
+  await item.save();
+  if (input.deadline) await notify([input.studentId], { type: "ASSIGNMENT", title: `Deadline extended: ${item.title}`, message: `Your new deadline is ${input.deadline.toUTCString()}.`, link: `/assignments/${item._id}` });
+  await audit(user, { action: input.deadline ? "extension.grant" : "extension.remove", targetType: "Assignment", targetId: item._id, summary: input.deadline ? `Extended "${item.title}" for ${student.name} to ${input.deadline.toISOString()}${input.reason ? ` (${input.reason})` : ""}` : `Removed ${student.name}'s extension on "${item.title}"` });
   return item;
 }
 
@@ -90,7 +114,11 @@ export async function updatePerson(admin: SessionUser, id: string, input: z.infe
     // Signs the person out everywhere.
     person.passwordChangedAt = new Date(Math.floor(Date.now() / 1000) * 1000);
   }
+  const before = person.isModified("status") ? ` (now ${person.status.toLowerCase()})` : "";
   await person.save();
+  const changed = Object.keys(input).filter(k => k !== "resetPassword");
+  if (changed.length) await audit(admin, { action: input.status ? `person.${input.status === "ACTIVE" ? "activate" : "deactivate"}` : "person.update", targetType: "User", targetId: person._id, summary: `Edited ${person.name}: ${changed.join(", ")}${before}` });
+  if (password) await audit(admin, { action: "person.reset-password", targetType: "User", targetId: person._id, summary: `Reset the password for ${person.name}` });
   return { id: String(person._id), temporaryPassword: password };
 }
 
@@ -108,6 +136,7 @@ export async function updateCohort(admin: SessionUser, id: string, input: z.infe
   for (const key of ["name", "code", "startDate", "endDate", "status"] as const) if (input[key] !== undefined) cohort.set(key, input[key]);
   if (cohort.startDate && cohort.endDate && cohort.endDate <= cohort.startDate) throw new HttpError(400, "End date must follow start date");
   await cohort.save();
+  await audit(admin, { action: "cohort.update", targetType: "Cohort", targetId: cohort._id, summary: `Edited cohort "${cohort.name}" (${Object.keys(input).join(", ")})` });
   return cohort;
 }
 
@@ -160,6 +189,8 @@ export async function updateSession(user: SessionUser, id: string, input: z.infe
   } else if (session.status === "SCHEDULED" && session.startsAt.getTime() !== before.startsAt) {
     await notifyCohortStudents(user.institutionId, session.cohortId, { type: "SESSION", title: `Rescheduled: ${session.title}`, message: `Now starts ${session.startsAt.toUTCString()}.`, link });
   }
+  if (session.status !== before.status) await audit(user, { action: `session.${session.status.toLowerCase()}`, targetType: "Session", targetId: session._id, summary: `Marked session "${session.title}" ${session.status.toLowerCase()}` });
+  else await audit(user, { action: "session.update", targetType: "Session", targetId: session._id, summary: `Edited session "${session.title}" (${Object.keys(input).join(", ")})` });
   return session;
 }
 
@@ -195,13 +226,124 @@ export async function removeResource(user: SessionUser, sessionId: string, resou
 export async function manualAttendance(user: SessionUser, input: z.infer<typeof manualAttendanceSchema>) {
   const session = await requireManagedSession(user, input.sessionId);
   if (session.status === "CANCELLED") throw new HttpError(409, "This session was cancelled");
-  const student = await User.exists({ _id: input.studentId, institutionId: user.institutionId, cohortId: session.cohortId, role: "STUDENT" });
+  const student = await User.findOne({ _id: input.studentId, institutionId: user.institutionId, cohortId: session.cohortId, role: "STUDENT" }).select("name").lean();
   if (!student) throw new HttpError(400, "That student is not in this session's cohort");
+  const previous = await Attendance.findOne({ sessionId: session._id, studentId: input.studentId }).select("status").lean();
   const record = await Attendance.findOneAndUpdate(
     { sessionId: session._id, studentId: input.studentId },
     { status: input.status, source: "MANUAL", overrideReason: input.reason || `Set by ${user.name}`, markedAt: new Date() },
     { upsert: true, returnDocument: "after", runValidators: true }
   );
   await notify([input.studentId], { type: "ATTENDANCE", title: `Attendance updated: ${input.status.toLowerCase()}`, message: session.title, link: `/sessions/${session._id}` });
+  await audit(user, { action: "attendance.override", targetType: "Session", targetId: session._id, summary: `Set ${student.name}'s attendance for "${session.title}" to ${input.status.toLowerCase()} (was ${previous?.status?.toLowerCase() ?? "not recorded"})${input.reason ? `: ${input.reason}` : ""}` });
   return record;
+}
+
+/* ------------------------------------------------------- recurring sessions */
+
+type SessionInput = z.infer<typeof sessionSchema>;
+
+/** The start times a repeating session expands to. Weekdays are judged in the scheduler's timezone. */
+export function occurrences(startsAt: Date, repeat: SessionInput["repeat"]) {
+  if (!repeat || (repeat.weeks <= 1 && !repeat.weekdays?.length)) return [startsAt];
+  const offsetMs = (repeat.tzOffset ?? 0) * 60_000;
+  const localDay = new Date(startsAt.getTime() - offsetMs).getUTCDay();
+  const days = repeat.weekdays?.length ? [...new Set(repeat.weekdays)] : [localDay];
+  const dates: Date[] = [];
+  for (let week = 0; week < repeat.weeks; week++) {
+    for (const day of days) {
+      const date = new Date(startsAt.getTime() + (week * 7 + (day - localDay)) * 86_400_000);
+      if (date >= startsAt) dates.push(date);
+    }
+  }
+  return dates.sort((a, b) => a.getTime() - b.getTime()).slice(0, 60);
+}
+
+export async function createSessions(user: SessionUser, input: SessionInput) {
+  const institutionId = user.institutionId;
+  await requireCohortAccess(user, input.cohortId);
+  if (user.role === "INSTRUCTOR" && input.instructorId !== user.id) throw forbidden();
+  if (!(await User.exists({ _id: input.instructorId, institutionId, role: "INSTRUCTOR", status: "ACTIVE" }))) throw new HttpError(400, "That instructor does not exist in your institution");
+  if (input.moduleId && !(await Module.exists({ _id: input.moduleId, institutionId }))) throw new HttpError(400, "That module does not exist in your institution");
+  const { repeat, ...fields } = input;
+  const length = input.endsAt.getTime() - input.startsAt.getTime();
+  const starts = occurrences(input.startsAt, repeat);
+  const sessions = await Session.create(starts.map(startsAt => ({ ...fields, institutionId, startsAt, endsAt: new Date(startsAt.getTime() + length) })));
+  const many = sessions.length > 1;
+  await notifyCohortStudents(institutionId, input.cohortId, {
+    type: "SESSION", title: many ? `${sessions.length} new sessions: ${input.title}` : `New session: ${input.title}`,
+    message: `${many ? "First one starts" : "Starts"} ${starts[0].toUTCString()}.`, link: many ? "/calendar" : `/sessions/${sessions[0]._id}`,
+  });
+  await audit(user, { action: "session.create", targetType: "Session", targetId: sessions[0]._id, summary: `Scheduled ${many ? `${sessions.length} sessions` : "a session"}: "${input.title}"` });
+  return sessions;
+}
+
+/* --------------------------------------------------------------- settings */
+
+export async function updateSettings(admin: SessionUser, input: z.infer<typeof settingsSchema>) {
+  await connectDb();
+  const set: Record<string, unknown> = {};
+  const { name, points, rubric, ...numbers } = input;
+  if (name !== undefined) set.name = name;
+  for (const [key, value] of Object.entries(numbers)) if (value !== undefined) set[`settings.${key}`] = value;
+  for (const [key, value] of Object.entries(points ?? {})) if (value !== undefined) set[`settings.points.${key}`] = value;
+  if (rubric) {
+    const criteria = rubric.map(line => { const [label, max] = line.split(":"); return { key: criterionKey(label), label: label.trim(), max: Number(max) }; });
+    if (new Set(criteria.map(c => c.key)).size !== criteria.length) throw new HttpError(400, "Rubric criteria must have different names");
+    if (criteria.some(c => c.max < 1)) throw new HttpError(400, "Each rubric maximum must be at least 1");
+    set["settings.rubric"] = criteria;
+  }
+  await Institution.updateOne({ _id: admin.institutionId }, { $set: set });
+  await audit(admin, { action: "settings.update", targetType: "Institution", targetId: admin.institutionId, summary: `Changed settings: ${Object.keys(input).join(", ")}` });
+}
+
+/* ------------------------------------------------------------ bulk import */
+
+export type ImportResult = { row: number; name: string; email: string; role: string; cohort: string; error?: string; temporaryPassword?: string };
+
+const HEADERS: Record<string, string> = { name: "name", "full name": "name", email: "email", "email address": "email", role: "role", cohort: "cohortCode", "cohort code": "cohortCode", cohortcode: "cohortCode", leetcode: "leetcodeUsername", "leetcode username": "leetcodeUsername", leetcodeusername: "leetcodeUsername" };
+
+/** Validates every row and, when asked to commit, creates the valid ones. Invalid rows are never written. */
+export async function importPeople(admin: SessionUser, rows: Record<string, string>[], commit: boolean) {
+  await connectDb();
+  const cohorts = await Cohort.find({ institutionId: admin.institutionId }).select("code name").lean();
+  const byCode = new Map<string, { _id: unknown; name: string }>(cohorts.map((c: { _id: unknown; code: string; name: string }) => [c.code.toLowerCase(), c]));
+  const seen = new Set<string>();
+  const parsed = rows.map((raw, index) => {
+    const row: Record<string, string> = {};
+    for (const [key, value] of Object.entries(raw)) { const field = HEADERS[key.trim().toLowerCase()]; if (field) row[field] = String(value ?? "").trim(); }
+    if (row.role) row.role = row.role.toUpperCase();
+    else row.role = "STUDENT";
+    for (const key of ["cohortCode", "leetcodeUsername"]) if (!row[key]) delete row[key];
+    const result = importRowSchema.safeParse(row);
+    const base = { row: index + 2, name: row.name ?? "", email: (row.email ?? "").toLowerCase(), role: row.role, cohort: row.cohortCode ?? "" };
+    if (!result.success) return { ...base, error: result.error.issues.map(i => i.message).join("; ") };
+    const cohort = result.data.cohortCode ? byCode.get(result.data.cohortCode.toLowerCase()) : undefined;
+    if (result.data.cohortCode && !cohort) return { ...base, error: `No cohort with code "${result.data.cohortCode}"` };
+    if (seen.has(result.data.email)) return { ...base, error: "This email appears more than once in the file" };
+    seen.add(result.data.email);
+    return { ...base, data: result.data, cohortId: cohort?._id, cohort: cohort?.name ?? "" };
+  });
+  const existing = new Set((await User.find({ email: { $in: [...seen] } }).distinct("email")).map(String));
+  const results: (ImportResult & { data?: z.infer<typeof importRowSchema>; cohortId?: unknown })[] = parsed.map(r => ("data" in r && existing.has(r.email) ? { ...r, data: undefined, error: "An account with this email already exists" } : r));
+
+  if (commit) {
+    const valid = results.filter(r => r.data);
+    // Imported accounts get long random passwords, so a lower hashing cost is safe and keeps large imports quick.
+    const bcrypt = (await import("bcryptjs")).default;
+    for (const r of valid) {
+      r.temporaryPassword = temporaryPassword();
+      await User.create({
+        name: r.data!.name, email: r.email, role: r.data!.role, cohortId: r.cohortId, leetcodeUsername: r.data!.leetcodeUsername, institutionId: admin.institutionId,
+        passwordHash: await bcrypt.hash(r.temporaryPassword, 10), mustChangePassword: true, status: "ACTIVE", enrollmentDate: r.data!.role === "STUDENT" ? new Date() : undefined,
+      });
+    }
+    if (valid.length) await audit(admin, { action: "person.import", targetType: "User", summary: `Imported ${valid.length} people from a file` });
+  }
+  return {
+    committed: commit,
+    valid: results.filter(r => !r.error).length,
+    invalid: results.filter(r => r.error).length,
+    rows: results.map(({ row, name, email, role, cohort, error, temporaryPassword }) => ({ row, name, email, role, cohort, error, temporaryPassword })),
+  };
 }

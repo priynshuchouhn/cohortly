@@ -5,6 +5,6 @@ import { updateModule } from "@/lib/manage";
 import { modulePatchSchema } from "@/lib/validation";
 
 export const PATCH = route<IdContext>(async (req, ctx) => {
-  const user = await requireUser(req, ["ADMIN"]);
+  const user = await requireUser(req, ["ADMIN", "INSTRUCTOR"]);
   return NextResponse.json(await updateModule(user, await routeId(ctx), modulePatchSchema.parse(await req.json())));
 });

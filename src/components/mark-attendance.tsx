@@ -26,7 +26,7 @@ export function MarkAttendance({ token }: { token: string }) {
       {state.kind === "done" && (
         <>
           <h2>{state.status === "LATE" ? "You are marked late" : "You are marked present"}</h2>
-          <p>{state.status === "LATE" ? "You arrived more than 10 minutes after the session started." : "You can put your phone away."}</p>
+          <p>{state.status === "LATE" ? "You arrived after the cut-off for being on time." : "You can put your phone away."}</p>
         </>
       )}
       {state.kind === "error" && (

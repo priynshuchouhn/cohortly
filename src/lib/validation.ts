@@ -22,6 +22,8 @@ export const cohortSchema = z
 
 export const sessionSchema = z
   .object({
+    // Optional weekly repetition. Weekdays are 0 (Sunday) to 6 in the scheduler's own timezone.
+    repeat: z.object({ weeks: z.number().int().min(1).max(26), weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(), tzOffset: z.number().int().min(-840).max(840).optional() }).optional(),
     cohortId: objectId,
     moduleId: objectId.optional(),
     instructorId: objectId,
@@ -44,11 +46,15 @@ export const submissionSchema = z.object({
   audioUploadId: objectId.optional(),
 });
 
-export const evaluationSchema = z.object({
-  status: z.enum(["APPROVED", "CHANGES_REQUESTED", "REJECTED"]),
-  marks: z.number().min(0).max(100),
-  comments: z.string().trim().min(2).max(10_000),
-});
+export const evaluationSchema = z
+  .object({
+    status: z.enum(["APPROVED", "CHANGES_REQUESTED", "REJECTED"]),
+    marks: z.number().min(0).max(100).optional(),
+    // Scores keyed by rubric criterion. When present, the mark is derived from them.
+    rubric: z.record(z.string(), z.number().min(0)).optional(),
+    comments: z.string().trim().min(2).max(10_000),
+  })
+  .refine(x => x.marks !== undefined || (x.rubric && Object.keys(x.rubric).length > 0), { message: "Give marks or rubric scores", path: ["marks"] });
 
 export const attendanceTokenRequestSchema = z.object({ sessionId: objectId });
 export const attendanceMarkSchema = z.object({ token: z.string().min(1).max(1024) });
@@ -133,3 +139,36 @@ export const manualAttendanceSchema = z.object({
 
 export const peerReviewSchema = z.object({ rating: z.number().int().min(1).max(5), comments: z.string().trim().min(10, "Write at least a sentence of feedback").max(5000) });
 export const notificationReadSchema = z.object({ id: objectId.optional() });
+
+/* Second wave */
+
+export const settingsSchema = z.object({
+  name: z.string().trim().min(2).max(120).optional(),
+  attendanceTokenSeconds: z.number().int().min(5).max(120).optional(),
+  attendanceOpensBeforeMinutes: z.number().int().min(0).max(120).optional(),
+  lateAfterMinutes: z.number().int().min(0).max(120).optional(),
+  lateSubmissionDays: z.number().int().min(0).max(60).optional(),
+  latePenaltyPercent: z.number().int().min(0).max(100).optional(),
+  reminderHours: z.number().int().min(1).max(168).optional(),
+  staleReviewDays: z.number().int().min(1).max(30).optional(),
+  points: z.object({ easy: z.number().int().min(0).max(1000), medium: z.number().int().min(0).max(1000), hard: z.number().int().min(0).max(1000) }).partial().optional(),
+  // One criterion per line, written "Label: maximum".
+  rubric: z.array(z.string().trim().regex(/^[^:]{2,40}:\s*\d{1,3}$/, 'Write each criterion as "Label: maximum"')).max(8).optional(),
+});
+
+const importRow = z.object({
+  name: z.string().trim().min(2, "Name is too short"),
+  email: z.string().trim().toLowerCase().email("Not a valid email"),
+  role: z.enum(["STUDENT", "INSTRUCTOR"], "Role must be student or instructor"),
+  cohortCode: z.string().trim().optional(),
+  leetcodeUsername: z.string().trim().max(40).optional(),
+});
+export const importRowSchema = importRow;
+export const importSchema = z.object({ rows: z.array(z.record(z.string(), z.string())).min(1, "The file has no rows").max(300, "Import at most 300 people at a time"), commit: z.boolean().optional() });
+
+export const inlineCommentSchema = z.object({ versionId: objectId, line: z.number().int().min(1).max(100_000), text: z.string().trim().min(1).max(2000) });
+export const extensionSchema = z.object({ studentId: objectId, deadline: z.coerce.date().nullable(), reason: z.string().trim().max(300).optional() });
+export const postSchema = z.object({ targetType: z.enum(["ASSIGNMENT", "SESSION"]), targetId: objectId, parentId: objectId.optional(), body: z.string().trim().min(2).max(4000) });
+export const absenceSchema = z.object({ sessionId: objectId, reason: z.string().trim().min(5, "Give a short reason").max(500) });
+export const absenceDecisionSchema = z.object({ status: z.enum(["APPROVED", "DECLINED"]) });
+export const pushSubscriptionSchema = z.object({ endpoint: z.string().url().max(1000), keys: z.object({ p256dh: z.string().min(10).max(300), auth: z.string().min(10).max(300) }) });

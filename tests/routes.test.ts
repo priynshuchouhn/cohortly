@@ -1,0 +1,451 @@
+/**
+ * Route and permission tests. They call the real route handlers against a separate
+ * MongoDB database (see tests/helpers.ts), so they need MongoDB running: `docker compose up -d`.
+ */
+import mongoose from "mongoose";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { CODE, call, hours, resetDatabase, seedWorld, pointAtTestDatabase } from "./helpers";
+
+pointAtTestDatabase();
+
+type World = Awaited<ReturnType<typeof seedWorld>>;
+let w: World;
+const id = (doc: { _id: unknown }) => String(doc._id);
+const problem = (assignment: { problems: { _id: unknown }[] }, index = 0) => String(assignment.problems[index]._id);
+
+beforeAll(async () => {
+  await resetDatabase();
+  w = await seedWorld();
+});
+afterAll(async () => {
+  await mongoose.connection.dropDatabase();
+  await mongoose.disconnect();
+});
+
+describe("authentication", () => {
+  it("rejects requests without a session", async () => {
+    const routes = [
+      (await import("@/app/api/people/route")).GET, (await import("@/app/api/submissions/route")).GET, (await import("@/app/api/sessions/route")).GET,
+      (await import("@/app/api/institution/route")).GET, (await import("@/app/api/audit/route")).GET, (await import("@/app/api/discussions/route")).GET,
+      (await import("@/app/api/notifications/route")).GET, (await import("@/app/api/calendar/route")).POST, (await import("@/app/api/push/route")).POST,
+    ];
+    for (const handler of routes) expect((await call(handler as never)).status).toBe(401);
+  });
+  it("rejects a forged session", async () => {
+    const { GET } = await import("@/app/api/people/route");
+    expect((await call(GET, { as: "not.a.token" })).status).toBe(401);
+  });
+  it("blocks accounts that still have a temporary password", async () => {
+    const { GET } = await import("@/app/api/submissions/route");
+    expect((await call(GET, { as: w.tokens.fresh })).status).toBe(403);
+  });
+  it("locks out a deactivated account at once", async () => {
+    const { User } = await import("@/lib/models");
+    const { GET } = await import("@/app/api/sessions/route");
+    await User.updateOne({ _id: w.ids.lee }, { status: "INACTIVE" });
+    expect((await call(GET, { as: w.tokens.lee })).status).toBe(401);
+    await User.updateOne({ _id: w.ids.lee }, { status: "ACTIVE" });
+    expect((await call(GET, { as: w.tokens.lee })).status).toBe(200);
+  });
+});
+
+describe("role permissions", () => {
+  it("keeps staff-only actions from students", async () => {
+    const student = w.tokens.sam;
+    const attempts = [
+      call((await import("@/app/api/people/route")).POST, { as: student, body: { name: "X Y", email: "x@y.dev", role: "STUDENT" } }),
+      call((await import("@/app/api/people/import/route")).POST, { as: student, body: { rows: [{ name: "X Y", email: "x@y.dev" }] } }),
+      call((await import("@/app/api/institution/route")).PATCH, { as: student, body: { lateSubmissionDays: 5 }, method: "PATCH" }),
+      call((await import("@/app/api/audit/route")).GET, { as: student }),
+      call((await import("@/app/api/sessions/route")).POST, { as: student, body: {} }),
+      call((await import("@/app/api/assignments/route")).POST, { as: student, body: {} }),
+      call((await import("@/app/api/modules/route")).POST, { as: student, body: {} }),
+      call((await import("@/app/api/assignments/[id]/extensions/route")).POST, { as: student, id: id(w.assignment), body: { studentId: w.ids.sam, deadline: hours(99) } }),
+      call((await import("@/app/api/attendance/manual/route")).POST, { as: student, body: { sessionId: id(w.past), studentId: w.ids.sam, status: "PRESENT" } }),
+      call((await import("@/app/api/export/route")).GET, { as: student, query: { cohort: id(w.alpha), type: "students" } }),
+    ];
+    for (const res of await Promise.all(attempts)) expect(res.status).toBe(403);
+  });
+  it("keeps admin-only actions from instructors", async () => {
+    const teacher = w.tokens.teacher;
+    const attempts = [
+      call((await import("@/app/api/institution/route")).PATCH, { as: teacher, body: { lateSubmissionDays: 5 }, method: "PATCH" }),
+      call((await import("@/app/api/audit/route")).GET, { as: teacher }),
+      call((await import("@/app/api/people/import/route")).POST, { as: teacher, body: { rows: [{ name: "X Y", email: "x@y.dev" }] } }),
+      call((await import("@/app/api/people/[id]/route")).PATCH, { as: teacher, id: w.ids.sam, body: { name: "Changed" }, method: "PATCH" }),
+      call((await import("@/app/api/cohorts/route")).POST, { as: teacher, body: {} }),
+    ];
+    for (const res of await Promise.all(attempts)) expect(res.status).toBe(403);
+  });
+  it("lets only students mark their own attendance or ask to be excused", async () => {
+    expect((await call((await import("@/app/api/absences/route")).POST, { as: w.tokens.teacher, body: { sessionId: id(w.upcoming), reason: "Away that day" } })).status).toBe(403);
+    expect((await call((await import("@/app/api/attendance/mark/route")).POST, { as: w.tokens.teacher, body: { token: "x".repeat(40) } })).status).toBe(403);
+  });
+});
+
+describe("curriculum", () => {
+  it("can be built by instructors and admins, not students", async () => {
+    const { POST } = await import("@/app/api/modules/route");
+    const { PATCH } = await import("@/app/api/modules/[id]/route");
+    const body = { name: "Graphs", order: 2, minimumVerified: 2 };
+    expect((await call(POST, { as: w.tokens.sam, body })).status).toBe(403);
+    const made = await call(POST, { as: w.tokens.teacher, body });
+    expect(made.status).toBe(201);
+    expect((await call(POST, { as: w.tokens.admin, body: { ...body, name: "Clash" } })).status).toBe(409);
+    expect((await call(PATCH, { as: w.tokens.teacher, id: made.data._id, method: "PATCH", body: { name: "Graph traversal" } })).data.name).toBe("Graph traversal");
+    expect((await call(PATCH, { as: w.tokens.sam, id: made.data._id, method: "PATCH", body: { name: "Mine" } })).status).toBe(403);
+    expect((await call(PATCH, { as: w.tokens.outsider, id: made.data._id, method: "PATCH", body: { name: "Theirs" } })).status).toBe(404);
+  });
+});
+
+describe("data scoping", () => {
+  it("shows each role only their own people", async () => {
+    const { GET } = await import("@/app/api/people/route");
+    const names = async (as: string) => ((await call(GET, { as })).data as { name: string }[]).map(p => p.name);
+    expect(await names(w.tokens.sam)).toEqual(["Sam Student"]);
+    const teacher = await names(w.tokens.teacher);
+    expect(teacher).toContain("Lee Student");
+    expect(teacher).not.toContain("Bea Student");
+    const admin = await names(w.tokens.admin);
+    expect(admin).toContain("Bea Student");
+    expect(admin).not.toContain("Olga Outsider");
+    expect(await names(w.tokens.outsider)).toEqual(["Olga Outsider"]);
+  });
+  it("never returns password hashes or private tokens", async () => {
+    const { GET } = await import("@/app/api/people/route");
+    const people = (await call(GET, { as: w.tokens.admin })).data as Record<string, unknown>[];
+    for (const p of people) { expect(p).not.toHaveProperty("passwordHash"); expect(p).not.toHaveProperty("calendarToken"); expect(p).not.toHaveProperty("pushSubscriptions"); }
+  });
+  it("hides other cohorts' and institutions' records", async () => {
+    const { GET: threads, POST: post } = await import("@/app/api/discussions/route");
+    const target = { targetType: "ASSIGNMENT", targetId: id(w.betaAssignment) };
+    expect((await call(threads, { as: w.tokens.sam, query: target })).status).toBe(404);
+    expect((await call(threads, { as: w.tokens.teacher, query: target })).status).toBe(404);
+    expect((await call(threads, { as: w.tokens.outsider, query: target })).status).toBe(404);
+    expect((await call(post, { as: w.tokens.sam, body: { ...target, body: "Can I see this?" } })).status).toBe(404);
+    expect((await call(threads, { as: w.tokens.bea, query: target })).status).toBe(200);
+    const { POST: extend } = await import("@/app/api/assignments/[id]/extensions/route");
+    expect((await call(extend, { as: w.tokens.teacher, id: id(w.betaAssignment), body: { studentId: w.ids.bea, deadline: hours(99) } })).status).toBe(403);
+    expect((await call(extend, { as: w.tokens.outsider, id: id(w.assignment), body: { studentId: w.ids.sam, deadline: hours(99) } })).status).toBe(404);
+    const { POST: absent } = await import("@/app/api/absences/route");
+    expect((await call(absent, { as: w.tokens.sam, body: { sessionId: id(w.betaSession), reason: "Not my cohort" } })).status).toBe(404);
+  });
+});
+
+describe("institution settings", () => {
+  it("applies defaults, saves changes and records them", async () => {
+    const { GET, PATCH } = await import("@/app/api/institution/route");
+    const before = (await call(GET, { as: w.tokens.sam })).data;
+    expect(before).toMatchObject({ lateSubmissionDays: 0, attendanceTokenSeconds: 15, points: { easy: 10, medium: 20, hard: 30 } });
+    expect(before.rubric.map((c: { key: string }) => c.key)).toEqual(["correctness", "complexity", "clarity"]);
+    expect((await call(PATCH, { as: w.tokens.admin, method: "PATCH", body: { points: { hard: 50 }, lateSubmissionDays: 2, latePenaltyPercent: 50, rubric: ["Correctness: 60", "Style: 40"] } })).status).toBe(200);
+    const after = (await call(GET, { as: w.tokens.admin })).data;
+    expect(after).toMatchObject({ lateSubmissionDays: 2, latePenaltyPercent: 50, points: { easy: 10, medium: 20, hard: 50 } });
+    expect(after.rubric).toEqual([{ key: "correctness", label: "Correctness", max: 60 }, { key: "style", label: "Style", max: 40 }]);
+    const { Audit } = await import("@/lib/models");
+    expect(await Audit.countDocuments({ action: "settings.update", actorId: w.ids.admin })).toBe(1);
+  });
+  it("rejects bad values", async () => {
+    const { PATCH } = await import("@/app/api/institution/route");
+    for (const body of [{ attendanceTokenSeconds: 1 }, { latePenaltyPercent: 150 }, { rubric: ["Same: 10", "same: 20"] }, { rubric: ["No maximum"] }]) {
+      expect((await call(PATCH, { as: w.tokens.admin, method: "PATCH", body })).status).toBe(400);
+    }
+  });
+  it("uses the configured points for new problems", async () => {
+    const { POST } = await import("@/app/api/assignments/route");
+    const res = await call(POST, { as: w.tokens.teacher, body: { cohortId: id(w.alpha), moduleId: id(w.mod), title: "Hard one", problems: [{ title: "LRU Cache", difficulty: "HARD" }] } });
+    expect(res.status).toBe(201);
+    expect(res.data.problems[0].points).toBe(50);
+  });
+});
+
+describe("bulk import", () => {
+  const rows = [
+    { Name: "Ina Import", Email: "INA@test.dev", Cohort: "alpha", LeetCode: "ina_codes" },
+    { name: "Ian Import", email: "ian@test.dev", role: "instructor" },
+    { name: "Dup One", email: "ina@test.dev" },
+    { name: "Bad Email", email: "nope" },
+    { name: "Bad Cohort", email: "bc@test.dev", cohort: "NOPE" },
+    { name: "Already Here", email: "sam.student@test.dev" },
+    { name: "Bad Role", email: "br@test.dev", role: "admin" },
+  ];
+  it("previews every row without writing anything", async () => {
+    const { POST } = await import("@/app/api/people/import/route");
+    const { User } = await import("@/lib/models");
+    const before = await User.countDocuments();
+    const res = await call(POST, { as: w.tokens.admin, body: { rows } });
+    expect(res.status).toBe(200);
+    expect(res.data).toMatchObject({ committed: false, valid: 2, invalid: 5 });
+    expect(res.data.rows.map((r: { error?: string }) => Boolean(r.error))).toEqual([false, false, true, true, true, true, true]);
+    expect(res.data.rows[0]).toMatchObject({ row: 2, email: "ina@test.dev", cohort: "Alpha" });
+    expect(res.data.rows.some((r: { temporaryPassword?: string }) => r.temporaryPassword)).toBe(false);
+    expect(await User.countDocuments()).toBe(before);
+  });
+  it("creates only the valid rows on commit", async () => {
+    const { POST } = await import("@/app/api/people/import/route");
+    const { User } = await import("@/lib/models");
+    const res = await call(POST, { as: w.tokens.admin, body: { rows, commit: true } });
+    expect(res.status).toBe(201);
+    expect(res.data.rows.filter((r: { temporaryPassword?: string }) => r.temporaryPassword)).toHaveLength(2);
+    const ina = await User.findOne({ email: "ina@test.dev" }).lean();
+    expect(ina).toMatchObject({ role: "STUDENT", mustChangePassword: true, leetcodeUsername: "ina_codes", status: "ACTIVE" });
+    expect(String(ina.cohortId)).toBe(id(w.alpha));
+    expect(String(ina.institutionId)).toBe(w.institutionId);
+    expect(await User.exists({ email: "bc@test.dev" })).toBeNull();
+    // Running the same file again creates nothing new.
+    expect((await call(POST, { as: w.tokens.admin, body: { rows, commit: true } })).data.valid).toBe(0);
+  });
+  it("rejects empty and oversized files", async () => {
+    const { POST } = await import("@/app/api/people/import/route");
+    expect((await call(POST, { as: w.tokens.admin, body: { rows: [] } })).status).toBe(400);
+    expect((await call(POST, { as: w.tokens.admin, body: { rows: Array.from({ length: 301 }, (_, i) => ({ name: "A B", email: `a${i}@t.dev` })) } })).status).toBe(400);
+  });
+});
+
+describe("search, filters and paging", () => {
+  it("filters and pages people", async () => {
+    const { GET } = await import("@/app/api/people/route");
+    const search = await call(GET, { as: w.tokens.admin, query: { q: "student", role: "STUDENT", cohort: id(w.alpha) } });
+    expect((search.data as { name: string }[]).map(p => p.name).sort()).toEqual(["Lee Student", "New Student", "Sam Student"]);
+    expect(search.headers.get("x-total-count")).toBe("3");
+    expect((await call(GET, { as: w.tokens.admin, query: { q: ".*" } })).data).toEqual([]);
+    const paged = await call(GET, { as: w.tokens.admin, query: { page: "2" } });
+    expect(paged.data).toEqual([]);
+    expect(Number(paged.headers.get("x-total-count"))).toBeGreaterThan(5);
+    // A filter never widens what a role may see.
+    expect((await call(GET, { as: w.tokens.teacher, query: { cohort: id(w.beta), role: "STUDENT" } })).data).toEqual([]);
+  });
+});
+
+describe("late policy, rubric and inline comments", () => {
+  let submissionId = "";
+  let versionId = "";
+  it("accepts late work inside the window and flags it", async () => {
+    const { POST } = await import("@/app/api/submissions/route");
+    const body = { assignmentId: id(w.overdue), problemId: problem(w.overdue), language: "PYTHON", code: CODE };
+    const res = await call(POST, { as: w.tokens.sam, body });
+    expect(res.status).toBe(201);
+    expect(res.data.late).toBe(true);
+    submissionId = res.data._id;
+    versionId = res.data.versions[0]._id;
+  });
+  it("closes again when the window is shut, unless the student has an extension", async () => {
+    const { PATCH } = await import("@/app/api/institution/route");
+    const { POST } = await import("@/app/api/submissions/route");
+    const { POST: extend } = await import("@/app/api/assignments/[id]/extensions/route");
+    await call(PATCH, { as: w.tokens.admin, method: "PATCH", body: { lateSubmissionDays: 0 } });
+    const body = { assignmentId: id(w.overdue), problemId: problem(w.overdue, 1), language: "PYTHON", code: CODE.replace("seen", "found") };
+    expect((await call(POST, { as: w.tokens.lee, body })).status).toBe(409);
+    expect((await call(extend, { as: w.tokens.teacher, id: id(w.overdue), body: { studentId: w.ids.bea, deadline: hours(24) } })).status).toBe(400);
+    expect((await call(extend, { as: w.tokens.teacher, id: id(w.overdue), body: { studentId: w.ids.lee, deadline: hours(24), reason: "Unwell" } })).status).toBe(200);
+    const res = await call(POST, { as: w.tokens.lee, body });
+    expect(res.status).toBe(201);
+    expect(res.data.late).toBe(false);
+    // Removing the extension closes it again.
+    expect((await call(extend, { as: w.tokens.teacher, id: id(w.overdue), body: { studentId: w.ids.lee, deadline: null } })).data).toEqual([]);
+    expect((await call(POST, { as: w.tokens.lee, body: { ...body, code: CODE + "# v2\n" } })).status).toBe(409);
+    await call(PATCH, { as: w.tokens.admin, method: "PATCH", body: { lateSubmissionDays: 2 } });
+  });
+  it("filters submissions by status, assignment and lateness", async () => {
+    const { GET } = await import("@/app/api/submissions/route");
+    expect((await call(GET, { as: w.tokens.teacher, query: { late: "1" } })).data).toHaveLength(1);
+    expect((await call(GET, { as: w.tokens.teacher, query: { status: "waiting", assignment: id(w.overdue) } })).data).toHaveLength(2);
+    expect((await call(GET, { as: w.tokens.teacher, query: { status: "APPROVED" } })).data).toHaveLength(0);
+    expect((await call(GET, { as: w.tokens.betaTeacher })).data).toHaveLength(0);
+    expect((await call(GET, { as: w.tokens.sam })).data).toHaveLength(1);
+  });
+  it("lets staff comment on a line, and only on lines that exist", async () => {
+    const { POST } = await import("@/app/api/submissions/[id]/comments/route");
+    expect((await call(POST, { as: w.tokens.sam, id: submissionId, body: { versionId, line: 2, text: "Mine" } })).status).toBe(403);
+    expect((await call(POST, { as: w.tokens.betaTeacher, id: submissionId, body: { versionId, line: 2, text: "Not my cohort" } })).status).toBe(404);
+    expect((await call(POST, { as: w.tokens.teacher, id: submissionId, body: { versionId, line: 999, text: "Nowhere" } })).status).toBe(400);
+    const res = await call(POST, { as: w.tokens.teacher, id: submissionId, body: { versionId, line: 2, text: "A dict is the right call here." } });
+    expect(res.status).toBe(201);
+    expect(res.data).toMatchObject({ line: 2, text: "A dict is the right call here." });
+  });
+  it("scores against the rubric, caps each criterion and applies the late penalty", async () => {
+    const { POST } = await import("@/app/api/submissions/[id]/evaluate/route");
+    expect((await call(POST, { as: w.tokens.sam, id: submissionId, body: { status: "APPROVED", comments: "Looks good", marks: 100 } })).status).toBe(403);
+    expect((await call(POST, { as: w.tokens.betaTeacher, id: submissionId, body: { status: "APPROVED", comments: "Looks good", marks: 100 } })).status).toBe(404);
+    expect((await call(POST, { as: w.tokens.teacher, id: submissionId, body: { status: "APPROVED", comments: "Looks good" } })).status).toBe(400);
+    const res = await call(POST, { as: w.tokens.teacher, id: submissionId, body: { status: "APPROVED", comments: "Clean and correct.", rubric: { correctness: 999, style: 20 } } });
+    expect(res.status).toBe(200);
+    expect(res.data.evaluation.marks).toBe(80);
+    expect(res.data.evaluation.rubric).toEqual([expect.objectContaining({ key: "correctness", score: 60, max: 60 }), expect.objectContaining({ key: "style", score: 20, max: 40 })]);
+    expect((await call(POST, { as: w.tokens.teacher, id: submissionId, body: { status: "REJECTED", comments: "Changed my mind", marks: 0 } })).status).toBe(409);
+    const { leaderboard } = await import("@/lib/reports");
+    const sam = (await leaderboard(w.institutionId, id(w.alpha))).find(r => r.id === w.ids.sam);
+    expect(sam).toMatchObject({ verified: 1, points: 5 }); // 10 points, halved for late work
+  });
+  it("reopens an evaluated submission and keeps the earlier decision", async () => {
+    const { POST: reopen } = await import("@/app/api/submissions/[id]/reopen/route");
+    expect((await call(reopen, { as: w.tokens.sam, id: submissionId, body: {} })).status).toBe(403);
+    const res = await call(reopen, { as: w.tokens.teacher, id: submissionId, body: {} });
+    expect(res.status).toBe(200);
+    expect(res.data.status).toBe("AWAITING_INSTRUCTOR_REVIEW");
+    expect(res.data.versions[0].evaluation.marks).toBe(80);
+    expect((await call(reopen, { as: w.tokens.teacher, id: submissionId, body: {} })).status).toBe(404);
+  });
+});
+
+describe("audit log", () => {
+  it("records sensitive actions with who did them", async () => {
+    const { PATCH: editPerson } = await import("@/app/api/people/[id]/route");
+    const { POST: manual } = await import("@/app/api/attendance/manual/route");
+    // Resetting a password also signs that person out, so use the account no later test signs in with.
+    await call(editPerson, { as: w.tokens.admin, id: w.ids.fresh, method: "PATCH", body: { resetPassword: true } });
+    await call(manual, { as: w.tokens.teacher, body: { sessionId: id(w.past), studentId: w.ids.sam, status: "LATE", reason: "Train delay" } });
+    const { GET } = await import("@/app/api/audit/route");
+    const all = await call(GET, { as: w.tokens.admin });
+    const actions = (all.data.items as { action: string }[]).map(e => e.action);
+    for (const action of ["person.reset-password", "attendance.override", "submission.evaluate", "submission.reopen", "extension.grant", "extension.remove", "person.import", "settings.update"]) expect(actions).toContain(action);
+    const attendance = await call(GET, { as: w.tokens.admin, query: { action: "attendance" } });
+    expect(attendance.data.items).toHaveLength(1);
+    expect(attendance.data.items[0]).toMatchObject({ actorName: "Tara Teacher" });
+    expect(attendance.data.items[0].summary).toContain("Train delay");
+    expect((await call(GET, { as: w.tokens.admin, query: { q: "Tara" } })).data.total).toBeGreaterThan(2);
+    // Another institution sees none of it.
+    expect((await call(GET, { as: w.tokens.outsider })).data.total).toBe(0);
+  });
+});
+
+describe("discussions", () => {
+  let question = "";
+  it("lets the cohort ask and answer", async () => {
+    const { GET, POST } = await import("@/app/api/discussions/route");
+    const target = { targetType: "ASSIGNMENT", targetId: id(w.assignment) };
+    const asked = await call(POST, { as: w.tokens.sam, body: { ...target, body: "Is O(n log n) acceptable?" } });
+    expect(asked.status).toBe(201);
+    question = asked.data._id;
+    expect((await call(POST, { as: w.tokens.teacher, body: { ...target, parentId: question, body: "Yes, but try for O(n)." } })).status).toBe(201);
+    expect((await call(POST, { as: w.tokens.lee, body: { targetType: "SESSION", targetId: id(w.upcoming), parentId: question, body: "Wrong thread" } })).status).toBe(400);
+    expect((await call(POST, { as: w.tokens.lee, body: { ...target, body: "x" } })).status).toBe(400);
+    const threads = (await call(GET, { as: w.tokens.lee, query: target })).data;
+    expect(threads).toHaveLength(1);
+    expect(threads[0]).toMatchObject({ author: "Sam Student", staff: false, mine: false });
+    expect(threads[0].replies[0]).toMatchObject({ author: "Tara Teacher", staff: true });
+    const { Notification } = await import("@/lib/models");
+    expect(await Notification.countDocuments({ userId: w.ids.teacher, type: "DISCUSSION" })).toBe(1);
+    expect(await Notification.countDocuments({ userId: w.ids.sam, type: "DISCUSSION" })).toBe(1);
+  });
+  it("lets authors and staff remove posts, but not classmates", async () => {
+    const { DELETE } = await import("@/app/api/discussions/[id]/route");
+    const { Post } = await import("@/lib/models");
+    expect((await call(DELETE, { as: w.tokens.lee, id: question, method: "DELETE" })).status).toBe(403);
+    expect((await call(DELETE, { as: w.tokens.betaTeacher, id: question, method: "DELETE" })).status).toBe(403);
+    expect((await call(DELETE, { as: w.tokens.outsider, id: question, method: "DELETE" })).status).toBe(404);
+    expect((await call(DELETE, { as: w.tokens.teacher, id: question, method: "DELETE" })).status).toBe(200);
+    expect(await Post.countDocuments()).toBe(0); // replies go with the question
+  });
+});
+
+describe("absence requests", () => {
+  it("must be made before the session and are decided by its instructor", async () => {
+    const { POST } = await import("@/app/api/absences/route");
+    const { PATCH } = await import("@/app/api/absences/[id]/route");
+    const { Attendance } = await import("@/lib/models");
+    expect((await call(POST, { as: w.tokens.sam, body: { sessionId: id(w.past), reason: "Too late to ask" } })).status).toBe(409);
+    expect((await call(POST, { as: w.tokens.sam, body: { sessionId: id(w.upcoming), reason: "no" } })).status).toBe(400);
+    const asked = await call(POST, { as: w.tokens.sam, body: { sessionId: id(w.upcoming), reason: "Medical appointment" } });
+    expect(asked.status).toBe(201);
+    expect((await call(PATCH, { as: w.tokens.lee, id: asked.data._id, method: "PATCH", body: { status: "APPROVED" } })).status).toBe(403);
+    expect((await call(PATCH, { as: w.tokens.betaTeacher, id: asked.data._id, method: "PATCH", body: { status: "APPROVED" } })).status).toBe(404);
+    expect((await call(PATCH, { as: w.tokens.teacher, id: asked.data._id, method: "PATCH", body: { status: "APPROVED" } })).status).toBe(200);
+    expect(await Attendance.findOne({ sessionId: w.upcoming._id, studentId: w.ids.sam }).lean()).toMatchObject({ status: "EXCUSED", source: "MANUAL" });
+    // Declining afterwards withdraws the excused mark.
+    expect((await call(PATCH, { as: w.tokens.teacher, id: asked.data._id, method: "PATCH", body: { status: "DECLINED" } })).status).toBe(200);
+    expect(await Attendance.findOne({ sessionId: w.upcoming._id, studentId: w.ids.sam })).toBeNull();
+  });
+  it("does not count excused sessions against attendance", async () => {
+    const { Attendance } = await import("@/lib/models");
+    const { studentProgress } = await import("@/lib/engage");
+    await Attendance.findOneAndUpdate({ sessionId: w.past._id, studentId: w.ids.lee }, { status: "EXCUSED", source: "MANUAL", markedAt: new Date() }, { upsert: true });
+    const lee = await studentProgress(w.institutionId, w.ids.lee);
+    expect(lee!.summary).toMatchObject({ sessionsHeld: 0, attendanceRate: null });
+    const sam = await studentProgress(w.institutionId, w.ids.sam);
+    expect(sam!.summary).toMatchObject({ attended: 1, sessionsHeld: 1, attendanceRate: 1 }); // marked late above
+    expect(sam!.attendance[0]).toMatchObject({ title: "Past class", status: "LATE" });
+    expect(await studentProgress(w.institutionId, w.ids.outsider)).toBeNull();
+  });
+});
+
+describe("recurring sessions", () => {
+  it("creates a whole series in one request", async () => {
+    const { POST } = await import("@/app/api/sessions/route");
+    const { Session } = await import("@/lib/models");
+    // The next Tuesday at least a week away, repeating on Tuesdays and Thursdays.
+    const startsAt = hours(24 * 7);
+    while (startsAt.getUTCDay() !== 2) startsAt.setUTCDate(startsAt.getUTCDate() + 1);
+    const body = { cohortId: id(w.alpha), instructorId: w.ids.teacher, title: "Weekly practice", startsAt, endsAt: new Date(startsAt.getTime() + 5_400_000), repeat: { weeks: 12, weekdays: [2, 4] } };
+    const res = await call(POST, { as: w.tokens.teacher, body });
+    expect(res.status).toBe(201);
+    expect(res.data.created).toBe(24);
+    const saved = await Session.find({ title: "Weekly practice" }).sort({ startsAt: 1 }).lean();
+    expect(saved).toHaveLength(24);
+    expect(saved.every((s: { startsAt: Date; endsAt: Date }) => s.endsAt.getTime() - s.startsAt.getTime() === 5_400_000)).toBe(true);
+    const single = await call(POST, { as: w.tokens.teacher, body: { ...body, title: "One-off", repeat: undefined } });
+    expect(single.status).toBe(201);
+    expect(single.data.title).toBe("One-off");
+  });
+  it("keeps the existing rules", async () => {
+    const { POST } = await import("@/app/api/sessions/route");
+    const startsAt = hours(48);
+    const body = { cohortId: id(w.beta), instructorId: w.ids.teacher, title: "Not my cohort", startsAt, endsAt: new Date(startsAt.getTime() + 3_600_000), repeat: { weeks: 4 } };
+    expect((await call(POST, { as: w.tokens.teacher, body })).status).toBe(403);
+    expect((await call(POST, { as: w.tokens.teacher, body: { ...body, cohortId: id(w.alpha), repeat: { weeks: 99 } } })).status).toBe(400);
+  });
+});
+
+describe("calendar feed", () => {
+  it("serves a private feed and revokes the old link when a new one is made", async () => {
+    const { POST } = await import("@/app/api/calendar/route");
+    const { GET } = await import("@/app/api/calendar/[token]/route");
+    const feed = (token: string) => call(GET as never, { params: { token } });
+    const first = (await call(POST, { as: w.tokens.sam, body: {} })).data.url as string;
+    const token = first.split("/").pop()!;
+    const res = await feed(`${token}.ics`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/calendar");
+    expect(res.data).toContain("SUMMARY:Upcoming class");
+    expect(res.data).toContain("SUMMARY:Due: Array basics");
+    expect(res.data).not.toContain("Beta class");
+    expect((await feed("x".repeat(43))).status).toBe(404);
+    expect((await feed("../../etc")).status).toBe(404);
+    await call(POST, { as: w.tokens.sam, body: {} });
+    expect((await feed(token)).status).toBe(404);
+  });
+});
+
+describe("reminders", () => {
+  it("sends each reminder once", async () => {
+    const { sendReminders } = await import("@/lib/reminders");
+    const { Notification, Session, Submission } = await import("@/lib/models");
+    await Session.create({ institutionId: w.institutionId, cohortId: w.alpha._id, instructorId: w.ids.teacher, title: "Starting soon", startsAt: hours(0.5), endsAt: hours(2), status: "SCHEDULED" });
+    await Submission.collection.updateMany({}, { $set: { updatedAt: hours(-24 * 10) } });
+    const { PATCH } = await import("@/app/api/institution/route");
+    await call(PATCH, { as: w.tokens.admin, method: "PATCH", body: { reminderHours: 72 } });
+    expect(await sendReminders()).toBeGreaterThan(0);
+    const titles = (await Notification.find({ type: "REMINDER" }).lean()).map((n: { title: string }) => n.title);
+    expect(titles.filter((t: string) => t === "Due soon: Array basics").length).toBeGreaterThanOrEqual(3); // each student in the cohort with work left
+    expect(titles).toContain("Starting soon: Starting soon");
+    expect(titles.some((t: string) => /waited over 3 days/.test(t))).toBe(true);
+    expect(await Notification.countDocuments({ type: "REMINDER", userId: w.ids.bea, title: /Array basics/ })).toBe(0);
+    expect(await sendReminders()).toBe(0);
+  });
+});
+
+describe("push notifications", () => {
+  it("reports clearly when the server has no keys", async () => {
+    const { POST, DELETE } = await import("@/app/api/push/route");
+    const subscription = { endpoint: "https://push.example.com/abc", keys: { p256dh: "p".repeat(60), auth: "a".repeat(20) } };
+    expect((await call(POST, { as: w.tokens.sam, body: subscription })).status).toBe(503);
+    expect((await call(DELETE, { as: w.tokens.sam, method: "DELETE", body: { endpoint: subscription.endpoint } })).status).toBe(200);
+  });
+});
+
+describe("scheduled jobs endpoint", () => {
+  it("is closed unless a secret is configured", async () => {
+    const { POST } = await import("@/app/api/cron/route");
+    expect((await call(POST as never, { body: {} })).status).toBe(503);
+  });
+});

@@ -12,6 +12,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:unit": "vitest run src",
+    "test:routes": "vitest run tests",
     "seed": "tsx scripts/seed.ts"
   },
   "dependencies": {
@@ -20,6 +22,7 @@
     "date-fns": "^4.1.0",
     "dotenv": "^16.4.7",
     "jose": "^5.9.6",
+    "jsqr": "^1.4.0",
     "lucide-react": "^0.468.0",
     "mongoose": "^9.13.6",
     "next": "^16.5.3",

@@ -1,0 +1,91 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { PageHeader } from "@/components/page-header";
+import { ApiForm } from "@/components/api-form";
+import { CalendarLink, DeviceSettings } from "@/components/device-settings";
+import { currentUser } from "@/lib/auth";
+import { connectDb } from "@/lib/db";
+import { User } from "@/lib/models";
+import { getSettings } from "@/lib/settings";
+
+export const dynamic = "force-dynamic";
+
+export default async function SettingsPage() {
+  const me = await currentUser();
+  if (!me) redirect("/login");
+  await connectDb();
+  const [settings, account] = await Promise.all([getSettings(me.institutionId), User.findById(me.id).select("+calendarToken").lean()]);
+  const admin = me.role === "ADMIN";
+  const num = (name: string, label: string, value: number, min: number, max: number, hint?: string) => (
+    <label className="field">{label}{hint && <span className="optional">{hint}</span>}<input name={name} type="number" min={min} max={max} step={1} required defaultValue={value} /></label>
+  );
+
+  return (
+    <>
+      <PageHeader title="Settings" subtitle={admin ? `${settings.name} and this device` : "This device and your calendar"} action={admin ? <Link className="button secondary" href="/audit">Audit log</Link> : undefined} />
+      <div className="settings-grid">
+        <section className="panel">
+          <div className="panel-head"><h2>This device</h2></div>
+          <DeviceSettings vapidKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY ? process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY : undefined} />
+        </section>
+        <section className="panel">
+          <div className="panel-head"><h2>Calendar feed</h2></div>
+          <CalendarLink exists={Boolean(account?.calendarToken)} />
+        </section>
+
+        {admin && (
+          <>
+            <section className="panel">
+              <div className="panel-head"><h2>Institution</h2></div>
+              <ApiForm action="/api/institution" method="PATCH" submitLabel="Save" success="Settings saved">
+                <label className="field">Name<input name="name" minLength={2} maxLength={120} required defaultValue={settings.name} /></label>
+              </ApiForm>
+            </section>
+            <section className="panel">
+              <div className="panel-head"><h2>Attendance</h2></div>
+              <ApiForm action="/api/institution" method="PATCH" submitLabel="Save attendance rules" success="Attendance rules saved">
+                {num("attendanceTokenSeconds", "QR code lifetime, in seconds", settings.attendanceTokenSeconds, 5, 120, "Shorter is harder to share")}
+                <div className="form-row">
+                  {num("attendanceOpensBeforeMinutes", "Check-in opens, minutes before start", settings.attendanceOpensBeforeMinutes, 0, 120)}
+                  {num("lateAfterMinutes", "Marked late after, minutes", settings.lateAfterMinutes, 0, 120)}
+                </div>
+              </ApiForm>
+            </section>
+            <section className="panel">
+              <div className="panel-head"><h2>Points and late work</h2></div>
+              <ApiForm action="/api/institution" method="PATCH" submitLabel="Save scoring" success="Scoring saved">
+                <div className="form-row" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>
+                  {num("points.easy", "Easy", settings.points.easy, 0, 1000)}
+                  {num("points.medium", "Medium", settings.points.medium, 0, 1000)}
+                  {num("points.hard", "Hard", settings.points.hard, 0, 1000)}
+                </div>
+                <p className="metric-note" style={{ margin: 0 }}>Default points for new problems. Existing problems keep their points.</p>
+                <div className="form-row">
+                  {num("lateSubmissionDays", "Accept late work for, days", settings.lateSubmissionDays, 0, 60, "0 closes at the deadline")}
+                  {num("latePenaltyPercent", "Late penalty, % of points", settings.latePenaltyPercent, 0, 100)}
+                </div>
+              </ApiForm>
+            </section>
+            <section className="panel">
+              <div className="panel-head"><h2>Evaluation rubric</h2></div>
+              <ApiForm action="/api/institution" method="PATCH" submitLabel="Save rubric" success="Rubric saved">
+                <label className="field">Criteria <span className="optional">one per line, written as “Label: maximum score”</span>
+                  <textarea name="rubric" data-lines="" rows={5} required defaultValue={settings.rubric.map(c => `${c.label}: ${c.max}`).join("\n")} />
+                </label>
+                <p className="metric-note" style={{ margin: 0 }}>The final mark is the total scaled to 100. Past evaluations keep the rubric they were given with.</p>
+              </ApiForm>
+            </section>
+            <section className="panel">
+              <div className="panel-head"><h2>Reminders</h2></div>
+              <ApiForm action="/api/institution" method="PATCH" submitLabel="Save reminders" success="Reminders saved">
+                {num("reminderHours", "Remind students before a deadline, hours", settings.reminderHours, 1, 168)}
+                {num("staleReviewDays", "Nudge instructors when a submission has waited, days", settings.staleReviewDays, 1, 30)}
+                <p className="metric-note" style={{ margin: 0 }}>Everyone is also reminded an hour before each session.</p>
+              </ApiForm>
+            </section>
+          </>
+        )}
+      </div>
+    </>
+  );
+}

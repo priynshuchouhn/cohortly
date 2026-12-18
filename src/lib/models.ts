@@ -9,10 +9,12 @@ const UserSchema = new Schema({
   status: { type: String, enum: ["ACTIVE", "INVITED", "INACTIVE"], default: "ACTIVE" }, institutionId: oid("Institution"), cohortId: { type: Schema.Types.ObjectId, ref: "Cohort" },
   leetcodeUsername: String, enrollmentDate: Date, avatar: String,
   mustChangePassword: { type: Boolean, default: false }, passwordChangedAt: Date,
-  leetcode: { easy: Number, medium: Number, hard: Number, recentSlugs: [String], syncedAt: Date, error: String }
+  leetcode: { easy: Number, medium: Number, hard: Number, recentSlugs: [String], syncedAt: Date, error: String },
+  calendarToken: { type: String, index: true, sparse: true, select: false },
+  pushSubscriptions: { type: [{ endpoint: String, keys: { p256dh: String, auth: String } }], select: false }
 }, opts);
 
-const InstitutionSchema = new Schema({ name: { type: String, required: true }, slug: { type: String, required: true, unique: true }, settings: { attendanceTokenSeconds: { type: Number, default: 15 }, points: { easy: { type: Number, default: 10 }, medium: { type: Number, default: 20 }, hard: { type: Number, default: 30 } } } }, opts);
+const InstitutionSchema = new Schema({ name: { type: String, required: true }, slug: { type: String, required: true, unique: true }, settings: { attendanceTokenSeconds: { type: Number, default: 15 }, attendanceOpensBeforeMinutes: { type: Number, default: 15 }, lateAfterMinutes: { type: Number, default: 10 }, lateSubmissionDays: { type: Number, default: 0 }, latePenaltyPercent: { type: Number, default: 0 }, reminderHours: { type: Number, default: 24 }, staleReviewDays: { type: Number, default: 3 }, rubric: [{ key: String, label: String, max: Number }], points: { easy: { type: Number, default: 10 }, medium: { type: Number, default: 20 }, hard: { type: Number, default: 30 } } } }, opts);
 const CohortSchema = new Schema({ name: { type: String, required: true }, code: { type: String, required: true }, institutionId: oid("Institution"), startDate: Date, endDate: Date, status: { type: String, enum: ["ACTIVE", "UPCOMING", "COMPLETED"], default: "ACTIVE" }, instructorIds: [{ type: Schema.Types.ObjectId, ref: "User" }] }, opts);
 CohortSchema.index({ institutionId: 1, code: 1 }, { unique: true });
 
@@ -21,14 +23,14 @@ ModuleSchema.index({ institutionId: 1, order: 1 }, { unique: true });
 
 const SessionSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), moduleId: { type: Schema.Types.ObjectId, ref: "Module" }, instructorId: oid("User"), title: { type: String, required: true }, description: String, startsAt: { type: Date, required: true, index: true }, endsAt: { type: Date, required: true }, location: String, status: { type: String, enum: ["SCHEDULED", "COMPLETED", "CANCELLED", "RESCHEDULED"], default: "SCHEDULED" }, preparation: String, resources: [{ title: { type: String, required: true }, url: { type: String, required: true }, kind: { type: String, enum: ["LINK", "FILE"], default: "LINK" }, published: { type: Boolean, default: true } }] }, opts);
 
-const AttendanceSchema = new Schema({ sessionId: oid("Session"), studentId: oid("User"), status: { type: String, enum: ["PRESENT", "LATE", "ABSENT"], required: true }, markedAt: { type: Date, default: Date.now }, source: { type: String, enum: ["QR", "MANUAL", "SYSTEM"], default: "QR" }, overrideReason: String }, opts);
+const AttendanceSchema = new Schema({ sessionId: oid("Session"), studentId: oid("User"), status: { type: String, enum: ["PRESENT", "LATE", "ABSENT", "EXCUSED"], required: true }, markedAt: { type: Date, default: Date.now }, source: { type: String, enum: ["QR", "MANUAL", "SYSTEM"], default: "QR" }, overrideReason: String }, opts);
 AttendanceSchema.index({ sessionId: 1, studentId: 1 }, { unique: true });
 
-const AssignmentSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), moduleId: oid("Module"), title: { type: String, required: true }, deadline: Date, instructions: String, audioRequired: { type: Boolean, default: false }, peerReview: { type: Boolean, default: false }, problems: [{ title: String, url: String, difficulty: { type: String, enum: ["EASY", "MEDIUM", "HARD"] }, points: Number }] }, opts);
+const AssignmentSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), moduleId: oid("Module"), title: { type: String, required: true }, deadline: Date, instructions: String, audioRequired: { type: Boolean, default: false }, peerReview: { type: Boolean, default: false }, extensions: [{ studentId: { type: Schema.Types.ObjectId, ref: "User" }, deadline: Date, reason: String }], problems: [{ title: String, url: String, difficulty: { type: String, enum: ["EASY", "MEDIUM", "HARD"] }, points: Number }] }, opts);
 
-const EvaluationFields = { marks: Number, comments: String, evaluatorId: { type: Schema.Types.ObjectId, ref: "User" }, evaluatedAt: Date };
+const EvaluationFields = { marks: Number, comments: String, rubric: [{ key: String, label: String, score: Number, max: Number }], evaluatorId: { type: Schema.Types.ObjectId, ref: "User" }, evaluatedAt: Date };
 // institutionId and cohortId are denormalized from the assignment so every query can be tenant- and cohort-scoped.
-const SubmissionSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), assignmentId: oid("Assignment"), problemId: { type: Schema.Types.ObjectId, required: true }, studentId: oid("User"), language: { type: String, enum: ["JAVA", "CPP", "PYTHON", "JAVASCRIPT"], required: true }, status: { type: String, enum: ["SUBMITTED", "AWAITING_PEER_REVIEW", "AWAITING_INSTRUCTOR_REVIEW", "APPROVED", "CHANGES_REQUESTED", "REJECTED", "RESUBMITTED"], default: "SUBMITTED" }, versions: [{ code: String, explanation: String, leetcodeUrl: String, audioUrl: String, submittedAt: { type: Date, default: Date.now }, evaluation: EvaluationFields }], evaluation: EvaluationFields, similarityFlags: [{ otherSubmissionId: Schema.Types.ObjectId, score: Number }] }, opts);
+const SubmissionSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), assignmentId: oid("Assignment"), problemId: { type: Schema.Types.ObjectId, required: true }, studentId: oid("User"), language: { type: String, enum: ["JAVA", "CPP", "PYTHON", "JAVASCRIPT"], required: true }, status: { type: String, enum: ["SUBMITTED", "AWAITING_PEER_REVIEW", "AWAITING_INSTRUCTOR_REVIEW", "APPROVED", "CHANGES_REQUESTED", "REJECTED", "RESUBMITTED"], default: "SUBMITTED" }, versions: [{ code: String, explanation: String, leetcodeUrl: String, audioUrl: String, submittedAt: { type: Date, default: Date.now }, evaluation: EvaluationFields, comments: [{ line: Number, text: String, authorId: { type: Schema.Types.ObjectId, ref: "User" }, createdAt: { type: Date, default: Date.now } }] }], late: { type: Boolean, default: false }, evaluation: EvaluationFields, similarityFlags: [{ otherSubmissionId: Schema.Types.ObjectId, score: Number }] }, opts);
 SubmissionSchema.index({ assignmentId: 1, problemId: 1, studentId: 1 }, { unique: true });
 SubmissionSchema.index({ institutionId: 1, cohortId: 1, status: 1 });
 
@@ -50,7 +52,23 @@ export const Attendance = models.Attendance || model("Attendance", AttendanceSch
 export const Assignment = models.Assignment || model("Assignment", AssignmentSchema);
 export const Submission = models.Submission || model("Submission", SubmissionSchema);
 export const Notification = models.Notification || model("Notification", NotificationSchema);
+const AuditSchema = new Schema({ institutionId: oid("Institution"), actorId: oid("User"), actorName: String, action: { type: String, required: true, index: true }, targetType: String, targetId: Schema.Types.ObjectId, summary: String }, { timestamps: { createdAt: true, updatedAt: false } });
+AuditSchema.index({ institutionId: 1, createdAt: -1 });
+
+const PostSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), targetType: { type: String, enum: ["ASSIGNMENT", "SESSION"], required: true }, targetId: { type: Schema.Types.ObjectId, required: true }, parentId: { type: Schema.Types.ObjectId, ref: "Post" }, authorId: oid("User"), body: { type: String, required: true } }, opts);
+PostSchema.index({ targetType: 1, targetId: 1, createdAt: 1 });
+
+const AbsenceSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), sessionId: oid("Session"), studentId: oid("User"), reason: { type: String, required: true }, status: { type: String, enum: ["PENDING", "APPROVED", "DECLINED"], default: "PENDING" }, decidedBy: { type: Schema.Types.ObjectId, ref: "User" }, decidedAt: Date }, opts);
+AbsenceSchema.index({ sessionId: 1, studentId: 1 }, { unique: true });
+
+// One row per reminder already sent, so a recurring job never repeats itself.
+const ReminderSchema = new Schema({ key: { type: String, required: true, unique: true }, createdAt: { type: Date, default: Date.now, expires: 60 * 60 * 24 * 90 } });
+
 export const Upload = models.Upload || model("Upload", UploadSchema);
 export const PeerReview = models.PeerReview || model("PeerReview", PeerReviewSchema);
+export const Audit = models.Audit || model("Audit", AuditSchema);
+export const Post = models.Post || model("Post", PostSchema);
+export const Absence = models.Absence || model("Absence", AbsenceSchema);
+export const Reminder = models.Reminder || model("Reminder", ReminderSchema);
 export type Role = "ADMIN" | "INSTRUCTOR" | "STUDENT";
 export type Id = Types.ObjectId;

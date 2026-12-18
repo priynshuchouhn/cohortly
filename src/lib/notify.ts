@@ -10,6 +10,8 @@ export async function notify(userIds: unknown[], message: Message) {
   try {
     await connectDb();
     await Notification.insertMany(ids.map(userId => ({ userId, ...message })));
+    const { sendPush } = await import("./push");
+    await sendPush(ids, { title: message.title, body: message.message, url: message.link });
   } catch (error) {
     console.error("Could not write notifications", error);
   }

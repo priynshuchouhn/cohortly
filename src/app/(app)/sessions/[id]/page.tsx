@@ -8,7 +8,10 @@ import { FileField } from "@/components/file-field";
 import { DateTimeInput, LocalTime } from "@/components/date-time-input";
 import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
-import { Attendance, Module, Session } from "@/lib/models";
+import { Absence, Attendance, Module, Session } from "@/lib/models";
+import { Discussion } from "@/components/discussion";
+import { listThreads } from "@/lib/engage";
+import { getSettings } from "@/lib/settings";
 import { attendanceState, sessionScope } from "@/lib/services";
 import { objectId } from "@/lib/validation";
 
@@ -26,12 +29,18 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
 
   const student = me.role === "STUDENT";
   const manage = me.role === "ADMIN" || String(session.instructorId?._id) === me.id;
+  const [threads, request, settings] = await Promise.all([
+    listThreads(me, "SESSION", id),
+    student ? Absence.findOne({ sessionId: id, studentId: me.id }).lean() : null,
+    getSettings(me.institutionId),
+  ]);
   const [modules, mine] = await Promise.all([
     manage ? Module.find({ institutionId: me.institutionId }).select("name").sort({ order: 1 }).lean() : [],
     student ? Attendance.findOne({ sessionId: id, studentId: me.id }).lean() : null,
   ]);
   const resources: Resource[] = (session.resources ?? []).filter((r: Resource) => !student || r.published !== false);
-  const state = attendanceState(session);
+  const state = attendanceState(session, undefined, settings);
+  const upcoming = session.status === "SCHEDULED" && new Date(session.startsAt) > new Date();
   const live = session.status === "SCHEDULED" && (state === "ON_TIME" || state === "LATE");
   const starts = new Date(session.startsAt).toISOString(), ends = new Date(session.endsAt).toISOString();
 
@@ -39,6 +48,7 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
     <>
       <PageHeader
         title={session.title}
+        back={{ href: "/calendar", label: "Sessions" }}
         subtitle={`${session.cohortId?.name ?? ""} · ${session.instructorId?.name ?? ""}`}
         action={
           <>
@@ -90,7 +100,25 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
             {session.description && <p className="prose">{session.description}</p>}
           </section>
           {session.preparation && <section className="panel"><div className="panel-head"><h2>Before you come</h2></div><p className="prose" style={{ marginTop: 0 }}>{session.preparation}</p></section>}
+          <section className="panel">
+            <div className="panel-head"><h2>Discussion</h2><span className="metric-note">Visible to everyone in the cohort</span></div>
+            <Discussion targetType="SESSION" targetId={id} threads={threads} canModerate={!student} />
+          </section>
         </div>
+        <div className="stack">
+          {student && (upcoming || request) && (
+            <section className="panel">
+              <div className="panel-head"><h2>Can&apos;t make it?</h2>{request && <span className={`pill ${request.status === "APPROVED" ? "" : request.status === "DECLINED" ? "amber" : "blue"}`}>{request.status === "PENDING" ? "waiting for a decision" : request.status.toLowerCase()}</span>}</div>
+              {request && <p className="prose" style={{ margin: "0 0 12px" }}>You wrote: {request.reason}</p>}
+              {upcoming ? (
+                <ApiForm action="/api/absences" submitLabel={request ? "Send again" : "Ask to be excused"} success="Request sent to your instructor">
+                  <input type="hidden" name="sessionId" value={id} />
+                  <label className="field">Reason<textarea name="reason" rows={3} minLength={5} maxLength={500} required defaultValue={request?.reason} /></label>
+                  <p className="metric-note" style={{ margin: 0 }}>An approved absence is recorded as excused and does not lower your attendance.</p>
+                </ApiForm>
+              ) : <p className="metric-note" style={{ margin: 0 }}>Requests close when the session starts.</p>}
+            </section>
+          )}
         <section className="panel">
           <div className="panel-head">
             <h2>Resources</h2>
@@ -118,6 +146,7 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
             ))}
           </div>
         </section>
+        </div>
       </div>
     </>
   );

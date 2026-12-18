@@ -32,7 +32,8 @@ export default async function Curriculum() {
   const me = (await currentUser())!;
   await connectDb();
   const student = me.role === "STUDENT";
-  const admin = me.role === "ADMIN";
+  // Admins and instructors both shape the curriculum; every change is recorded in the audit log.
+  const admin = me.role !== "STUDENT";
   const modules: Row[] = student
     ? await eligibility(me.id, me.institutionId)
     : await Module.find({ institutionId: me.institutionId }).sort({ order: 1 }).lean();

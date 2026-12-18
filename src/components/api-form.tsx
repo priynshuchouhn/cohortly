@@ -29,23 +29,30 @@ export function ApiForm({ action, method = "POST", submitLabel, success, redirec
     e.preventDefault();
     const form = e.currentTarget;
     const body: Record<string, unknown> = {};
+    // A dotted name such as "points.easy" becomes a nested object.
+    const put = (name: string, value: unknown) => {
+      const parts = name.split(".");
+      let target = body;
+      for (const part of parts.slice(0, -1)) target = (target[part] ??= {}) as Record<string, unknown>;
+      target[parts[parts.length - 1]] = value;
+    };
     for (const el of Array.from(form.elements) as (HTMLInputElement | HTMLSelectElement)[]) {
       if (!el.name || el.type === "file") continue;
-      if (el instanceof HTMLInputElement && el.type === "checkbox") { body[el.name] = el.checked; continue; }
-      if (el instanceof HTMLSelectElement && el.multiple) { body[el.name] = Array.from(el.selectedOptions, o => o.value); continue; }
+      if (el instanceof HTMLInputElement && el.type === "checkbox") { put(el.name, el.checked); continue; }
+      if (el instanceof HTMLSelectElement && el.multiple) { put(el.name, Array.from(el.selectedOptions, o => (el.dataset.number !== undefined ? Number(o.value) : o.value))); continue; }
       // data-lines turns a textarea into a list, one entry per line.
-      if (el.dataset.lines !== undefined) { body[el.name] = el.value.split("\n").map(line => line.trim()).filter(Boolean); continue; }
+      if (el.dataset.lines !== undefined) { put(el.name, el.value.split("\n").map(line => line.trim()).filter(Boolean)); continue; }
       if (el.value === "") {
         // data-empty="null" lets an edit form clear an optional value instead of leaving it unchanged.
-        if (el.dataset.empty === "null") body[el.name] = null;
+        if (el.dataset.empty === "null") put(el.name, null);
         continue;
       }
       // Local date-times are sent as absolute instants so the server's timezone does not matter.
-      body[el.name] =
+      put(el.name,
         el.dataset.json !== undefined ? JSON.parse(el.value)
         : el.type === "datetime-local" ? new Date(el.value).toISOString()
         : el.type === "number" || el.dataset.number !== undefined ? Number(el.value)
-        : el.value;
+        : el.value);
     }
     setBusy(true);
     setError("");

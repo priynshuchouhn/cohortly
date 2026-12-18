@@ -1,16 +1,19 @@
 import Link from "next/link";
-import { KeyRound, LogOut } from "lucide-react";
+import { Bell, KeyRound, LogOut } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
-import { NavLinks } from "./nav-links";
+import { MobileNav, NavLinks } from "./nav-links";
 
-export function AppShell({ user, unread, children }: { user: SessionUser; unread: number; children: React.ReactNode }) {
+type Counts = { unread: number; review: number };
+
+export function AppShell({ user, counts, children }: { user: SessionUser; counts: Counts; children: React.ReactNode }) {
   return (
     <div className="shell">
+      <a className="skip-link" href="#main">Skip to content</a>
       <aside className="sidebar">
         <Link href="/dashboard" className="brand"><span className="brand-mark">C</span>Cohortly</Link>
-        <nav className="nav"><NavLinks role={user.role} unread={unread} /></nav>
+        <nav aria-label="Main"><NavLinks role={user.role} counts={counts} /></nav>
         <div className="side-user">
-          <div className="avatar">{user.name[0]}</div>
+          <div className="avatar" aria-hidden="true">{user.name[0]}</div>
           <div><strong>{user.name}</strong><br /><span>{user.role.toLowerCase()}</span></div>
           <div className="side-actions">
             <Link href="/change-password" aria-label="Change password" title="Change password"><KeyRound size={17} /></Link>
@@ -20,13 +23,14 @@ export function AppShell({ user, unread, children }: { user: SessionUser; unread
           </div>
         </div>
       </aside>
-      <main className="main">{children}</main>
-      <nav className="mobile-bar">
-        <NavLinks role={user.role} unread={unread} />
-        <form action="/api/auth/logout" method="post">
-          <button className="plain-button mobile-signout"><LogOut />Sign out</button>
-        </form>
-      </nav>
+      <header className="mobile-top">
+        <Link href="/dashboard" className="brand"><span className="brand-mark">C</span>Cohortly</Link>
+        <Link href="/notifications" className="inbox" aria-label={counts.unread ? `Inbox, ${counts.unread} unread` : "Inbox"}>
+          <Bell size={22} />{counts.unread > 0 && <span className="badge" aria-hidden="true">{counts.unread > 99 ? "99+" : counts.unread}</span>}
+        </Link>
+      </header>
+      <main className="main" id="main">{children}</main>
+      <MobileNav role={user.role} counts={counts} name={user.name} />
     </div>
   );
 }

@@ -15,6 +15,6 @@ export const GET = route(async req => {
 });
 
 export const POST = route(async req => {
-  const user = await requireUser(req, ["ADMIN"]);
+  const user = await requireUser(req, ["ADMIN", "INSTRUCTOR"]);
   return NextResponse.json(await createModule(user, moduleSchema.parse(await req.json())), { status: 201 });
 });

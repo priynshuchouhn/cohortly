@@ -1,4 +1,8 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ImportPeople } from "@/components/import-people";
+import { Filters, Pager } from "@/components/pager";
+import { pageOf, peopleFilter } from "@/lib/listing";
 import { format } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { Modal } from "@/components/modal";
@@ -6,6 +10,7 @@ import { ApiForm } from "@/components/api-form";
 import { ActionButton } from "@/components/action-button";
 import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
+import { Types } from "mongoose";
 import { Cohort, User } from "@/lib/models";
 import { peopleScope, staffCohortIds } from "@/lib/services";
 
@@ -15,7 +20,11 @@ type Person = { _id: unknown; name: string; email: string; role: string; status:
 type CohortRow = { _id: unknown; name: string; code: string; status: string; startDate?: Date; endDate?: Date; instructorIds?: { _id: unknown; name?: string }[] };
 const day = (d?: Date) => (d ? new Date(d).toISOString().slice(0, 10) : undefined);
 
-export default async function People() {
+type Params = Record<string, string | string[] | undefined>;
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+
+export default async function People({ searchParams }: { searchParams: Promise<Params> }) {
+  const params = await searchParams;
   const me = (await currentUser())!;
   if (me.role === "STUDENT") redirect("/dashboard");
   const admin = me.role === "ADMIN";
@@ -23,18 +32,25 @@ export default async function People() {
   const cohortIds = await staffCohortIds(me);
   const cohortQuery: Record<string, unknown> = { institutionId: me.institutionId };
   if (cohortIds) cohortQuery._id = { $in: cohortIds };
-  const [people, cohorts] = await Promise.all([
-    User.find(await peopleScope(me)).select("-passwordHash").populate("cohortId", "name").sort({ role: 1, name: 1 }).lean() as Promise<Person[]>,
+  const scope = await peopleScope(me);
+  const conditions = { $and: [scope, peopleFilter(params)] };
+  const { page, skip, limit } = pageOf(params);
+  const [people, total, everyone, instructors, cohorts, counts] = await Promise.all([
+    User.find(conditions).select("-passwordHash").populate("cohortId", "name").sort({ role: 1, name: 1 }).skip(skip).limit(limit).lean() as Promise<Person[]>,
+    User.countDocuments(conditions),
+    User.countDocuments(scope),
+    User.find({ $and: [scope, { role: "INSTRUCTOR" }] }).select("name cohortId").populate("cohortId", "name").sort({ name: 1 }).lean() as Promise<Person[]>,
     Cohort.find(cohortQuery).populate("instructorIds", "name").sort({ startDate: -1 }).lean() as Promise<CohortRow[]>,
+    User.aggregate([{ $match: { institutionId: new Types.ObjectId(me.institutionId), role: "STUDENT" } }, { $group: { _id: "$cohortId", n: { $sum: 1 } } }]) as Promise<{ _id: unknown; n: number }[]>,
   ]);
-  const instructors = people.filter(p => p.role === "INSTRUCTOR");
-  const members = (cohort: CohortRow) => people.filter(p => p.role === "STUDENT" && String(p.cohortId?._id) === String(cohort._id)).length;
+  const members = (cohort: CohortRow) => counts.find(c => String(c._id) === String(cohort._id))?.n ?? 0;
+  const filtered = ["q", "role", "status", "cohort"].some(k => one(params[k]));
 
   return (
     <>
       <PageHeader
         title="People"
-        subtitle={admin ? `${people.length} people in your institution` : `${people.length} people in your cohorts`}
+        subtitle={admin ? `${everyone} people in your institution` : `${everyone} people in your cohorts`}
         action={
           <>
             <ActionButton action="/api/leetcode/sync" label="Sync LeetCode" success="LeetCode profiles refreshed" title="Refresh solved counts from LeetCode" />
@@ -49,6 +65,7 @@ export default async function People() {
                 </div>
               </ApiForm>
             </Modal>
+            <Modal label="Import CSV" title="Import people" secondary><ImportPeople /></Modal>
             <Modal label="Add person" title="Add person">
               <ApiForm
                 action="/api/people"
@@ -86,7 +103,7 @@ export default async function People() {
                   <td><strong>{c.name}</strong></td>
                   <td>{c.code}</td>
                   <td>{c.startDate ? format(new Date(c.startDate), "d MMM yyyy") : "—"} – {c.endDate ? format(new Date(c.endDate), "d MMM yyyy") : "—"}</td>
-                  <td>{[...(c.instructorIds ?? []).map(i => i.name), ...people.filter(p => p.role === "INSTRUCTOR" && String(p.cohortId?._id) === String(c._id)).map(p => p.name)].filter((n, i, all) => n && all.indexOf(n) === i).join(", ") || "—"}</td>
+                  <td>{[...(c.instructorIds ?? []).map(i => i.name), ...instructors.filter(p => String(p.cohortId?._id) === String(c._id)).map(p => p.name)].filter((n, i, all) => n && all.indexOf(n) === i).join(", ") || "—"}</td>
                   <td>{members(c)}</td>
                   <td><span className={`pill ${c.status === "ACTIVE" ? "" : "grey"}`}>{c.status.toLowerCase()}</span></td>
                   {admin && (
@@ -118,13 +135,20 @@ export default async function People() {
             </tbody>
           </table>
         </div>
+        <div>
+        <Filters path="/people" active={filtered}>
+          <input type="search" name="q" defaultValue={one(params.q)} placeholder="Search by name or email" aria-label="Search by name or email" />
+          <select name="role" defaultValue={one(params.role)} aria-label="Role"><option value="">Any role</option><option value="STUDENT">Students</option><option value="INSTRUCTOR">Instructors</option><option value="ADMIN">Admins</option></select>
+          {cohorts.length > 1 && <select name="cohort" defaultValue={one(params.cohort)} aria-label="Cohort"><option value="">All cohorts</option>{cohorts.map(c => <option key={String(c._id)} value={String(c._id)}>{c.name}</option>)}</select>}
+          <select name="status" defaultValue={one(params.status)} aria-label="Account status"><option value="">Any account</option><option value="ACTIVE">Active</option><option value="INACTIVE">Deactivated</option></select>
+        </Filters>
         <div className="table-wrap">
           <table>
             <thead><tr><th>Name</th><th>Role</th><th>Cohort</th><th>Account</th><th>LeetCode</th>{admin && <th />}</tr></thead>
             <tbody>
               {people.map(p => (
                 <tr key={String(p._id)}>
-                  <td><strong>{p.name}</strong><br /><span className="metric-note">{p.email}</span></td>
+                  <td><strong>{p.role === "STUDENT" ? <Link className="row-link" href={`/students/${p._id}`}>{p.name}</Link> : p.name}</strong><br /><span className="metric-note">{p.email}</span></td>
                   <td>{p.role.toLowerCase()}</td>
                   <td>{p.cohortId?.name || "—"}</td>
                   <td><span className={`pill ${p.status === "ACTIVE" ? "" : "grey"}`}>{p.status.toLowerCase()}</span></td>
@@ -169,8 +193,11 @@ export default async function People() {
                   )}
                 </tr>
               ))}
+              {people.length === 0 && <tr><td colSpan={6} className="empty">{filtered ? "No one matches these filters." : "No people yet."}</td></tr>}
             </tbody>
           </table>
+        </div>
+        <Pager path="/people" params={params} page={page} total={total} noun="people" />
         </div>
       </div>
     </>

@@ -19,8 +19,10 @@ export async function runScheduledJobs(options: { leetcode?: boolean } = { leetc
   running = true;
   try {
     const sessionsClosed = await closeEndedSessions();
+    const { sendReminders } = await import("./reminders");
+    const reminders = await sendReminders();
     const leetcode = options.leetcode ? await syncLeetcode({}) : undefined;
-    return { skipped: false as const, sessionsClosed, leetcode };
+    return { skipped: false as const, sessionsClosed, reminders, leetcode };
   } finally {
     running = false;
   }

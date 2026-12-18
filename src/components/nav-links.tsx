@@ -1,36 +1,127 @@
 "use client";
+
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, CalendarDays, ChartNoAxesCombined, Bell, ClipboardCheck, LayoutDashboard, ListChecks, Trophy, Users } from "lucide-react";
+import {
+  Bell, BookOpen, CalendarDays, ChartNoAxesCombined, ClipboardCheck, Home, KeyRound, ListChecks, LogOut, Menu, QrCode, Settings, TrendingUp, Trophy, Users,
+} from "lucide-react";
 import type { Role } from "@/lib/models";
 
-const nav = [
-  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
-  { href: "/calendar", label: "Calendar", icon: CalendarDays, also: ["/sessions", "/attendance", "/attend"] },
-  { href: "/assignments", label: "Assignments", icon: ListChecks },
-  { href: "/submissions", label: "Evaluations", icon: ClipboardCheck },
-  { href: "/curriculum", label: "Curriculum", icon: BookOpen },
-  { href: "/leaderboard", label: "Leaderboard", icon: Trophy },
-  { href: "/people", label: "People", icon: Users, staffOnly: true },
-  { href: "/analytics", label: "Analytics", icon: ChartNoAxesCombined, staffOnly: true },
-  { href: "/notifications", label: "Inbox", icon: Bell },
-];
+type Item = { href: string; label: string; icon: typeof Bell; also?: string[]; count?: "unread" | "review" };
+type Group = { title?: string; items: Item[] };
+type Counts = { unread: number; review: number };
 
-export function NavLinks({ role, unread = 0 }: { role: Role; unread?: number }) {
+/** Each role gets its own menu, in the order they use it, with words that match what they do. */
+function menu(role: Role): Group[] {
+  if (role === "STUDENT") {
+    return [
+      { items: [{ href: "/dashboard", label: "Home", icon: Home }] },
+      { title: "Learn", items: [
+        { href: "/assignments", label: "Assignments", icon: ListChecks },
+        { href: "/submissions", label: "My submissions", icon: ClipboardCheck },
+        { href: "/curriculum", label: "Curriculum", icon: BookOpen },
+      ] },
+      { title: "Class", items: [
+        { href: "/calendar", label: "Sessions", icon: CalendarDays, also: ["/sessions"] },
+        { href: "/attend", label: "Check in", icon: QrCode },
+        { href: "/leaderboard", label: "Leaderboard", icon: Trophy },
+      ] },
+      { title: "You", items: [
+        { href: "/progress", label: "My progress", icon: TrendingUp },
+        { href: "/notifications", label: "Inbox", icon: Bell, count: "unread" },
+        { href: "/settings", label: "Settings", icon: Settings },
+      ] },
+    ];
+  }
+  return [
+    { items: [{ href: "/dashboard", label: "Home", icon: Home }] },
+    { title: "Teach", items: [
+      { href: "/calendar", label: "Sessions", icon: CalendarDays, also: ["/sessions", "/attendance", "/attend"] },
+      { href: "/assignments", label: "Assignments", icon: ListChecks },
+      { href: "/submissions", label: "Review queue", icon: ClipboardCheck, count: "review" },
+      { href: "/curriculum", label: "Curriculum", icon: BookOpen },
+    ] },
+    { title: "Track", items: [
+      { href: "/people", label: role === "ADMIN" ? "People and cohorts" : "Students", icon: Users, also: ["/students"] },
+      { href: "/leaderboard", label: "Leaderboard", icon: Trophy },
+      { href: "/analytics", label: "Analytics", icon: ChartNoAxesCombined },
+    ] },
+    { title: "Account", items: [
+      { href: "/notifications", label: "Inbox", icon: Bell, count: "unread" },
+      { href: "/settings", label: "Settings", icon: Settings, also: ["/audit"] },
+    ] },
+  ];
+}
+
+/** The four destinations a role reaches for most; everything else sits behind "More" on a phone. */
+const PRIMARY: Record<Role, string[]> = {
+  STUDENT: ["/dashboard", "/assignments", "/attend", "/calendar"],
+  INSTRUCTOR: ["/dashboard", "/calendar", "/submissions", "/assignments"],
+  ADMIN: ["/dashboard", "/people", "/submissions", "/analytics"],
+};
+const SHORT: Record<string, string> = { "/submissions": "Review", "/people": "People", "/calendar": "Sessions" };
+
+function useActive() {
   const pathname = usePathname();
   const under = (base: string) => pathname === base || pathname.startsWith(`${base}/`);
+  return { pathname, isActive: (item: Item) => under(item.href) || Boolean(item.also?.some(under)) };
+}
+
+function NavItem({ item, active, counts, label, onNavigate }: { item: Item; active: boolean; counts: Counts; label?: string; onNavigate?: () => void }) {
+  const Icon = item.icon;
+  const count = item.count ? counts[item.count] : 0;
+  return (
+    <Link href={item.href} className={active ? "active" : undefined} aria-current={active ? "page" : undefined} onClick={onNavigate}>
+      <Icon aria-hidden="true" />
+      {label ?? item.label}
+      {count > 0 && <span className="badge" aria-label={item.count === "unread" ? `${count} unread` : `${count} waiting`}>{count > 99 ? "99+" : count}</span>}
+    </Link>
+  );
+}
+
+/** The full grouped menu, used in the desktop sidebar and inside the phone's "More" sheet. */
+export function NavLinks({ role, counts, onNavigate }: { role: Role; counts: Counts; onNavigate?: () => void }) {
+  const { isActive } = useActive();
   return (
     <>
-      {nav.filter(n => !(n.staffOnly && role === "STUDENT")).map(({ href, label, icon: Icon, also }) => {
-        const active = under(href) || Boolean(also?.some(under));
-        return (
-          <Link href={href} key={href} className={active ? "active" : undefined} aria-current={active ? "page" : undefined}>
-            <Icon />
-            {label}
-            {href === "/notifications" && unread > 0 && <span className="badge" aria-label={`${unread} unread`}>{unread > 99 ? "99+" : unread}</span>}
-          </Link>
-        );
-      })}
+      {menu(role).map((group, index) => (
+        <div key={group.title ?? index} role="group" aria-label={group.title}>
+          {group.title && <div className="nav-group" aria-hidden="true">{group.title}</div>}
+          <div className="nav">{group.items.map(item => <NavItem key={item.href} item={item} active={isActive(item)} counts={counts} onNavigate={onNavigate} />)}</div>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** Phone navigation: four main destinations and a "More" sheet holding the rest. */
+export function MobileNav({ role, counts, name }: { role: Role; counts: Counts; name: string }) {
+  const { pathname, isActive } = useActive();
+  const sheet = useRef<HTMLDialogElement>(null);
+  const all = menu(role).flatMap(group => group.items);
+  const primary = PRIMARY[role].map(href => all.find(item => item.href === href)!).filter(Boolean);
+  const inMore = all.some(item => !primary.includes(item) && isActive(item));
+  // Close the sheet whenever the page changes.
+  useEffect(() => { sheet.current?.close(); }, [pathname]);
+
+  return (
+    <>
+      <nav className="mobile-bar" aria-label="Main">
+        {primary.map(item => <NavItem key={item.href} item={item} active={isActive(item)} counts={counts} label={SHORT[item.href]} />)}
+        <button type="button" className={inMore ? "active" : undefined} aria-haspopup="dialog" onClick={() => sheet.current?.showModal()}>
+          <Menu aria-hidden="true" />More
+          {counts.unread > 0 && <span className="badge" aria-label={`${counts.unread} unread`}>{counts.unread > 99 ? "99+" : counts.unread}</span>}
+        </button>
+      </nav>
+      <dialog ref={sheet} className="more-sheet" aria-label="Menu" onClick={event => { if (event.target === sheet.current) sheet.current?.close(); }}>
+        <div className="sheet-user"><div className="avatar">{name[0]}</div><div><strong>{name}</strong><br /><span>{role.toLowerCase()}</span></div></div>
+        <NavLinks role={role} counts={counts} onNavigate={() => sheet.current?.close()} />
+        <div className="sheet-actions">
+          <Link className="button secondary" href="/change-password"><KeyRound aria-hidden="true" />Password</Link>
+          <form action="/api/auth/logout" method="post"><button className="button secondary"><LogOut aria-hidden="true" />Sign out</button></form>
+        </div>
+      </dialog>
     </>
   );
 }

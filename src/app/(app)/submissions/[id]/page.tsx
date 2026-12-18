@@ -5,17 +5,20 @@ import { PageHeader } from "@/components/page-header";
 import { ApiForm } from "@/components/api-form";
 import { SolutionFields } from "@/components/solution-fields";
 import { ActionButton } from "@/components/action-button";
+import { CodeReview } from "@/components/code-review";
+import { getSettings } from "@/lib/settings";
 import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { PeerReview, Submission, User } from "@/lib/models";
 import { problemSlug } from "@/lib/leetcode";
-import { REVIEWABLE, submissionScope } from "@/lib/services";
+import { REVIEWABLE, submissionScope, submissionWindow } from "@/lib/services";
 import { objectId } from "@/lib/validation";
 
+import { StatusPill } from "@/components/status-pill";
 export const dynamic = "force-dynamic";
 
-type Evaluation = { marks?: number; comments?: string; evaluatedAt?: Date; evaluatorId?: { name?: string } };
-type Version = { _id: unknown; code?: string; explanation?: string; leetcodeUrl?: string; audioUrl?: string; submittedAt: Date; evaluation?: Evaluation };
+type Evaluation = { marks?: number; rubric?: { key: string; label: string; score: number; max: number }[]; comments?: string; evaluatedAt?: Date; evaluatorId?: { name?: string } };
+type Version = { _id: unknown; code?: string; explanation?: string; leetcodeUrl?: string; audioUrl?: string; submittedAt: Date; evaluation?: Evaluation; comments?: { _id: unknown; line: number; text: string; authorId?: { name?: string } }[] };
 type Review = { _id: unknown; status: string; rating?: number; comments?: string; reviewerId?: { _id: unknown; name?: string } };
 
 const stamp = (d: Date) => format(new Date(d), "d MMM yyyy, h:mm a");
@@ -24,6 +27,7 @@ function Feedback({ evaluation, heading }: { evaluation: Evaluation; heading: st
   return (
     <div className="feedback">
       <strong>{heading} · {evaluation.marks}/100</strong>
+      {evaluation.rubric?.length ? <div className="rubric-scores">{evaluation.rubric.map(c => <span key={c.key}>{c.label} <b>{c.score}/{c.max}</b></span>)}</div> : null}
       {evaluation.comments}
       <div className="metric-note" style={{ marginTop: 6 }}>
         {evaluation.evaluatorId?.name ? `${evaluation.evaluatorId.name} · ` : ""}{evaluation.evaluatedAt ? stamp(evaluation.evaluatedAt) : ""}
@@ -42,7 +46,8 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
   const myReview = student ? await PeerReview.findOne({ submissionId: id, reviewerId: me.id }).lean() : null;
   const item = await Submission.findOne(myReview ? { _id: id, institutionId: me.institutionId } : { _id: id, ...(await submissionScope(me)) })
     .populate("studentId", "name email")
-    .populate("assignmentId", "title problems deadline audioRequired")
+    .populate("assignmentId", "title problems deadline extensions audioRequired")
+    .populate("versions.comments.authorId", "name")
     .populate("evaluation.evaluatorId", "name")
     .populate("versions.evaluation.evaluatorId", "name")
     .populate({ path: "similarityFlags.otherSubmissionId", model: "Submission", select: "studentId", populate: { path: "studentId", select: "name" } })
@@ -58,7 +63,10 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
   const versions: Version[] = reviewing ? item.versions.slice(-1) : [...item.versions].reverse();
   const total: number = item.versions.length;
   const status: string = item.status;
-  const deadlinePassed = Boolean(item.assignmentId?.deadline && new Date(item.assignmentId.deadline) < new Date());
+  const settings = await getSettings(me.institutionId);
+  const window = submissionWindow(item.assignmentId ?? {}, String(item.studentId._id), settings.lateSubmissionDays);
+  const deadlinePassed = !window.open;
+  const evaluated = ["APPROVED", "CHANGES_REQUESTED", "REJECTED"].includes(status);
   const canEvaluate = !student && REVIEWABLE.includes(status);
   const canResubmit = student && !reviewing && status !== "APPROVED" && !deadlinePassed;
   const slug = problemSlug(problem?.url);
@@ -70,17 +78,19 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
       <PageHeader
         title={problem?.title ?? "Submission"}
         subtitle={`${item.assignmentId?.title ?? "Assignment"}${reviewing ? " · peer review" : student ? "" : ` · ${item.studentId?.name}`}`}
-        action={<Link className="button secondary" href="/submissions">Back to list</Link>}
+        back={{ href: "/submissions", label: student ? "My submissions" : "Review queue" }}
       />
       <div className="detail-grid">
         <div className="stack">
           {versions.map((v, i) => (
             <section className="panel" key={String(v._id)}>
               <div className="panel-head">
-                <h2>Version {total - i}{i === 0 ? " · latest" : ""}</h2>
+                <h2>Attempt {total - i}{i === 0 && total > 1 ? " (latest)" : ""}</h2>
                 <span className="metric-note">{stamp(v.submittedAt)}</span>
               </div>
-              <pre className="code">{v.code}</pre>
+              <CodeReview submissionId={id} versionId={String(v._id)} code={v.code ?? ""} canComment={!student && !reviewing}
+                comments={reviewing ? [] : (v.comments ?? []).map(c => ({ id: String(c._id), line: c.line, text: c.text, author: c.authorId?.name ?? "Reviewer" }))} />
+              {!student && !reviewing && i === 0 && <p className="metric-note" style={{ margin: "8px 0 0" }}>Click a line number to comment on that line.</p>}
               {v.explanation && <p className="prose">{v.explanation}</p>}
               {v.audioUrl && !reviewing && <p><audio className="player" controls preload="none" src={v.audioUrl} aria-label="Spoken explanation" /></p>}
               {v.leetcodeUrl && <p><a className="link" href={v.leetcodeUrl} target="_blank" rel="noreferrer">LeetCode submission</a></p>}
@@ -111,9 +121,9 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
           {!reviewing && <section className="panel">
             <div className="panel-head">
               <h2>Status</h2>
-              <span className={`pill ${status === "APPROVED" ? "" : status === "CHANGES_REQUESTED" || status === "REJECTED" ? "amber" : "blue"}`}>{status.toLowerCase().replaceAll("_", " ")}</span>
+              <StatusPill status={status} />
             </div>
-            <p className="meta"><span>{item.language}</span><span>{versions.length} {versions.length === 1 ? "version" : "versions"}</span>{problem?.difficulty && <span>{problem.difficulty.toLowerCase()}</span>}</p>
+            <p className="meta">{item.late && <span className="pill amber">late{settings.latePenaltyPercent ? ` · ${settings.latePenaltyPercent}% fewer points` : ""}</span>}<span>{item.language}</span><span>{versions.length} {versions.length === 1 ? "version" : "versions"}</span>{problem?.difficulty && <span>{problem.difficulty.toLowerCase()}</span>}</p>
             {item.evaluation?.evaluatedAt ? <Feedback evaluation={item.evaluation} heading="Reviewer feedback" /> : <p className="prose" style={{ marginTop: 0 }}>{status === "AWAITING_PEER_REVIEW" ? "Waiting for a classmate's review." : "Waiting for a reviewer."}</p>}
             {onLeetcode !== null && (
               <p className="prose">
@@ -156,25 +166,40 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
 
           {canEvaluate && (
             <section className="panel">
-              <div className="panel-head"><h2>Evaluate</h2></div>
-              <ApiForm action={`/api/submissions/${id}/evaluate`} submitLabel="Save evaluation" success="Evaluation saved" redirectTo="/submissions">
+              <div className="panel-head"><h2>Give feedback</h2></div>
+              <ApiForm action={`/api/submissions/${id}/evaluate`} submitLabel="Send feedback" success="Feedback sent to the student" redirectTo="/submissions">
                 <label className="field">Decision
                   <select name="status" required defaultValue="">
                     <option value="" disabled>Choose…</option>
-                    <option value="APPROVED">Approve</option>
-                    <option value="CHANGES_REQUESTED">Request changes</option>
-                    <option value="REJECTED">Reject</option>
+                    <option value="APPROVED">Approve: the solution is accepted</option>
+                    <option value="CHANGES_REQUESTED">Ask for changes: the student resubmits</option>
+                    <option value="REJECTED">Do not accept</option>
                   </select>
                 </label>
-                <label className="field">Marks out of 100<input name="marks" type="number" min={0} max={100} step={1} required /></label>
+                <fieldset className="rows">
+                  <legend>Rubric</legend>
+                  {settings.rubric.map(c => (
+                    <label className="rubric-row" key={c.key}>{c.label}<span><input name={`rubric.${c.key}`} type="number" min={0} max={c.max} step={1} required aria-label={`${c.label}, out of ${c.max}`} /> / {c.max}</span></label>
+                  ))}
+                  <p className="metric-note" style={{ margin: 0 }}>The mark out of 100 is worked out from these scores.</p>
+                </fieldset>
                 <label className="field">Comments for the student<textarea name="comments" rows={5} minLength={2} required /></label>
               </ApiForm>
+            </section>
+          )}
+
+          {!student && !reviewing && evaluated && (
+            <section className="panel">
+              <div className="panel-head"><h2>Re-evaluate</h2></div>
+              <p className="prose" style={{ margin: "0 0 12px" }}>Puts this submission back in the queue. The current decision stays in the history and the change is recorded in the audit log.</p>
+              <ActionButton action={`/api/submissions/${id}/reopen`} label="Reopen for evaluation" className="button secondary" confirm="Reopen this submission and withdraw the current decision?" success="Submission reopened" />
             </section>
           )}
 
           {canResubmit && (
             <section className="panel">
               <div className="panel-head"><h2>Submit a new version</h2></div>
+              {window.late && <p className="error" style={{ margin: "0 0 12px" }}>The deadline has passed. A new version will be marked late{settings.latePenaltyPercent ? ` and earn ${settings.latePenaltyPercent}% fewer points` : ""}.</p>}
               <ApiForm action="/api/submissions" submitLabel="Submit new version" success="New version submitted for review">
                 <SolutionFields assignmentId={String(item.assignmentId._id)} problemId={String(item.problemId)} language={item.language} audioRequired={item.assignmentId.audioRequired} />
               </ApiForm>

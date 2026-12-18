@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { format } from "date-fns";
 import { PageHeader } from "@/components/page-header";
@@ -38,7 +39,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader
-        title="Program analytics"
+        title="Analytics"
         subtitle={`${cohort.name} · attendance, submissions, and verified progress`}
         action={
           <>
@@ -49,6 +50,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
         }
       />
       <CohortChips base="/analytics" cohorts={cohorts} selected={cohortId} />
+      {cohorts.length > 1 && <p style={{ margin: "-6px 0 18px" }}><Link className="link" href="/analytics/compare">Compare cohorts side by side</Link></p>}
       <section className="grid metrics">
         <div className="metric"><span className="metric-label">Students</span><strong className="metric-value">{report.students.length}</strong><span className="metric-note">Active in this cohort</span></div>
         <div className="metric"><span className="metric-label">Average attendance</span><strong className="metric-value">{percent(averageAttendance)}</strong><span className="metric-note">Across {report.sessions.length} past sessions</span></div>
@@ -67,17 +69,17 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
       </section>
       <div className="table-wrap">
         <table>
-          <thead><tr><th>Student</th><th>Attendance</th><th>Verified</th><th>Points</th><th>Awaiting review</th><th>Needs changes</th><th>Signal</th></tr></thead>
+          <thead><tr><th>Student</th><th>Attendance</th><th>Approved</th><th>Points</th><th>Awaiting review</th><th>Needs changes</th><th>How they are doing</th></tr></thead>
           <tbody>
             {report.students.length ? [...report.students].sort((a, b) => Number(b.atRisk) - Number(a.atRisk) || a.name.localeCompare(b.name)).map(s => (
               <tr key={s.id}>
-                <td><strong>{s.name}</strong><br /><span className="metric-note">{s.email}</span></td>
+                <td><strong><Link className="row-link" href={`/students/${s.id}`}>{s.name}</Link></strong><br /><span className="metric-note">{s.email}</span></td>
                 <td>{percent(s.attendanceRate)}<span className="metric-note"> · {s.attended}/{s.sessionsHeld}</span></td>
                 <td>{s.verified}</td>
                 <td>{s.points}</td>
                 <td>{s.waiting}</td>
                 <td>{s.needsChanges}</td>
-                <td>{s.atRisk ? <span className="pill amber" title={s.reasons.join("; ")}>{s.reasons.join("; ")}</span> : <span className="pill">on track</span>}</td>
+                <td>{s.atRisk ? <span className="pill amber" title={s.reasons.join("; ")}>{s.reasons.join("; ")}</span> : <span className="pill">On track</span>}</td>
               </tr>
             )) : <tr><td colSpan={7} className="empty">No active students in this cohort.</td></tr>}
           </tbody>

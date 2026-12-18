@@ -8,6 +8,8 @@ import { connectDb } from "@/lib/db";
 import { Assignment, Submission } from "@/lib/models";
 import { objectId } from "@/lib/validation";
 
+import { submissionWindow } from "@/lib/services";
+import { getSettings } from "@/lib/settings";
 export const dynamic = "force-dynamic";
 
 export default async function NewSubmission({ searchParams }: { searchParams: Promise<{ assignment?: string; problem?: string }> }) {
@@ -23,10 +25,15 @@ export default async function NewSubmission({ searchParams }: { searchParams: Pr
   const existing = await Submission.exists({ assignmentId, problemId, studentId: me.id });
   if (existing) redirect(`/submissions/${existing._id}`);
 
+  const settings = await getSettings(me.institutionId);
+  const window = submissionWindow(assignment, me.id, settings.lateSubmissionDays);
+  if (!window.open) redirect(`/assignments/${assignmentId}`);
+
   return (
     <>
-      <PageHeader title={problem.title ?? "Submit solution"} subtitle={`${assignment.title} · ${problem.difficulty?.toLowerCase() ?? ""} · ${problem.points ?? 0} points`} />
+      <PageHeader back={{ href: "/assignments", label: "Assignments" }} title={`Submit: ${problem.title ?? "solution"}`} subtitle={`${assignment.title} · ${problem.difficulty?.toLowerCase() ?? ""} · ${problem.points ?? 0} points`} />
       <div className="panel" style={{ maxWidth: 820 }}>
+        {window.late && <p className="error" style={{ margin: "0 0 16px" }}>The deadline has passed. This will be marked late{settings.latePenaltyPercent ? ` and earn ${settings.latePenaltyPercent}% fewer points` : ""}.</p>}
         {assignment.instructions && <p className="prose" style={{ marginTop: 0, marginBottom: 16 }}>{assignment.instructions}</p>}
         {problem.url && <p style={{ marginTop: 0 }}><a className="link" href={problem.url} target="_blank" rel="noreferrer">Open the problem statement</a></p>}
         <ApiForm action="/api/submissions" submitLabel="Submit for review" success="Solution submitted for review" redirectTo="/submissions">

@@ -39,3 +39,28 @@ Status reflects what a user can actually do, not which models exist.
 - Audio downloads do not support HTTP range requests, so seeking may not work in Safari.
 - Server-rendered times on the calendar, dashboard and attendance pages use the server's timezone.
 - LeetCode has no official API; the sync reads its public GraphQL endpoint and may break if that changes.
+
+## Second wave of features
+
+| Feature | Where | Notes |
+| --- | --- | --- |
+| Bulk import | People → Import CSV; `POST /api/people/import` | Preview first (nothing written), then commit valid rows. Temporary passwords are shown once and downloadable. Max 300 rows. |
+| Institution settings | Settings (admins); `GET/PATCH /api/institution` | Points per difficulty, QR lifetime, check-in window, late cut-off, late-work window and penalty, rubric, reminder timing. |
+| Audit log | Settings → Audit log; `GET /api/audit` | Attendance overrides, password resets, evaluations and re-evaluations, extensions, imports, settings, people, sessions, cohorts, curriculum. Admin only. |
+| Search, filters, paging | People, Evaluations, Audit log | Filters live in the address, 25 rows per page. APIs take the same query parameters and return `X-Total-Count`. |
+| Rubrics and inline comments | Submission page | Marks are derived from rubric scores. Staff click a line number to comment. Evaluated work can be reopened. |
+| Extensions and late policy | Assignment page; `POST /api/assignments/:id/extensions` | Per-student deadlines. Late work is accepted for the configured days, flagged, and earns fewer leaderboard points. |
+| Student progress | My progress (students), `/students/:id` (staff) | Attendance history, every submission with feedback, marks over time, module progress. |
+| Discussion | Assignment and session pages; `/api/discussions` | Questions with replies, visible to the cohort. Authors and staff can remove posts. |
+| Streaks and badges | Progress page, leaderboard | Weekly submission streak; badges are worked out from existing records, nothing extra is stored. |
+| Absence requests | Session page (students), attendance page (staff) | Approved requests are recorded as `EXCUSED` and do not count against attendance. |
+| Calendar feed | Settings → Calendar feed; `/api/calendar/:token` | Private iCal link with sessions and deadlines. Creating a new link revokes the old one. |
+| Recurring sessions | Calendar → Schedule session → Repeat | Chosen weekdays for up to 26 weeks, created in one request. |
+| Reminders | `src/lib/reminders.ts`, run by the scheduler and `POST /api/cron` | Before deadlines (students with work left), an hour before sessions, and to instructors for submissions waiting too long. Each is sent once. |
+| Cohort comparison | Analytics → Compare cohorts | Side-by-side measures and approvals per week for the last eight weeks. |
+| Installable app and push | `src/app/manifest.ts`, `public/sw.js`, Settings → This device | Needs `NEXT_PUBLIC_VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`; without them everything still arrives in the inbox. |
+| In-app check-in | Check in (students) | Camera scanner for the instructor's QR code; the phone camera app still works too. |
+| Curriculum editing | Curriculum | Instructors as well as admins can add and edit modules. |
+| Tests | `npm test` (`test:unit`, `test:routes`) | Route tests call the real handlers against a separate `cohortly_test` database and need MongoDB running. |
+
+Not verified in a real environment: push delivery to an actual device, the install prompt on a phone, the camera scanner with a real camera, and calendar apps subscribing to the feed (the feed's output is tested).
