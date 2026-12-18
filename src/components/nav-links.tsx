@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Bell, BookOpen, UserRound, CalendarDays, ChartNoAxesCombined, CircleHelp, ClipboardCheck, Handshake, Home, KeyRound, ListChecks, LogOut, Menu, MessageCircleQuestion, NotebookPen, RotateCcw, QrCode, Settings, TrendingUp, Trophy, Users, School, Presentation } from "lucide-react";
+  Bell, BookOpen, CalendarDays, ChartNoAxesCombined, CircleHelp, ClipboardCheck, Handshake, Home, KeyRound, ListChecks, LogOut, Menu, MessageCircleQuestion, NotebookPen, RotateCcw, QrCode, TrendingUp, Trophy, Users, School, Presentation } from "lucide-react";
 import type { Role } from "@/lib/models";
 
 type Item = { href: string; label: string; icon: typeof Bell; also?: string[]; count?: "unread" | "review" };
@@ -19,6 +19,7 @@ function menu(role: Role): Group[] {
       { title: "Learn", items: [
         { href: "/assignments", label: "Assignments", icon: ListChecks },
         { href: "/submissions", label: "My submissions", icon: ClipboardCheck },
+        { href: "/progress", label: "My progress", icon: TrendingUp },
         { href: "/quizzes", label: "Quizzes", icon: CircleHelp },
         { href: "/curriculum", label: "Curriculum", icon: BookOpen },
         { href: "/revision", label: "Revision", icon: RotateCcw },
@@ -30,12 +31,6 @@ function menu(role: Role): Group[] {
         { href: "/doubts", label: "Doubts", icon: MessageCircleQuestion },
         { href: "/mocks", label: "Mock interviews", icon: Handshake },
         { href: "/leaderboard", label: "Leaderboard", icon: Trophy },
-      ] },
-      { title: "You", items: [
-        { href: "/progress", label: "My progress", icon: TrendingUp },
-        { href: "/notifications", label: "Inbox", icon: Bell, count: "unread" },
-        { href: "/profile", label: "Profile", icon: UserRound },
-        { href: "/settings", label: "Settings", icon: Settings },
       ] },
     ];
   }
@@ -56,11 +51,6 @@ function menu(role: Role): Group[] {
       { href: "/students", label: "Students", icon: Users, also: ["/people"] },
       { href: "/leaderboard", label: "Leaderboard", icon: Trophy },
       { href: "/analytics", label: "Analytics", icon: ChartNoAxesCombined },
-    ] },
-    { title: "Account", items: [
-      { href: "/notifications", label: "Inbox", icon: Bell, count: "unread" },
-      { href: "/profile", label: "Profile", icon: UserRound },
-      { href: "/settings", label: "Settings", icon: Settings, also: ["/audit"] },
     ] },
   ];
 }
@@ -122,7 +112,6 @@ export function MobileNav({ role, counts, name }: { role: Role; counts: Counts; 
         {primary.map(item => <NavItem key={item.href} item={item} active={isActive(item)} counts={counts} label={SHORT[item.href]} />)}
         <button type="button" className={inMore ? "active" : undefined} aria-haspopup="dialog" onClick={() => sheet.current?.showModal()}>
           <Menu aria-hidden="true" />More
-          {counts.unread > 0 && <span className="badge" aria-label={`${counts.unread} unread`}>{counts.unread > 99 ? "99+" : counts.unread}</span>}
         </button>
       </nav>
       <dialog ref={sheet} className="more-sheet" aria-label="Menu" onClick={event => { if (event.target === sheet.current) sheet.current?.close(); }}>

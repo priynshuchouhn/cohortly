@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, KeyRound, LogOut, Settings, UserRound } from "lucide-react";
+import { ChevronDown, KeyRound, LogOut, Settings, TrendingUp, UserRound } from "lucide-react";
 
 /** The signed-in person, top right: their name and role, opening a small menu of account actions. */
 export function UserMenu({ name, role, email, compact }: { name: string; role: string; email: string; compact?: boolean }) {
@@ -28,6 +28,7 @@ export function UserMenu({ name, role, email, compact }: { name: string; role: s
         <div className="user-menu-list" onClick={e => { if ((e.target as HTMLElement).closest("a")) setOpen(false); }}>
           <div className="user-menu-head"><strong>{name}</strong><span>{email}</span></div>
           <Link href="/profile"><UserRound size={16} aria-hidden="true" /> My profile</Link>
+          {role === "STUDENT" && <Link href="/progress"><TrendingUp size={16} aria-hidden="true" /> My progress</Link>}
           <Link href="/settings"><Settings size={16} aria-hidden="true" /> Settings</Link>
           <Link href="/change-password"><KeyRound size={16} aria-hidden="true" /> Change password</Link>
           <form action="/api/auth/logout" method="post"><button className="plain-button"><LogOut size={16} aria-hidden="true" /> Sign out</button></form>
