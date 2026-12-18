@@ -16,8 +16,9 @@ export function LoginForm({ demo }: { demo: boolean }) {
       const r = await fetch("/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
       const json = await r.json().catch(() => ({}));
       if (!r.ok) return setError(json.error || "Sign-in failed. Try again.");
-      router.push(json.mustChangePassword ? "/change-password" : "/dashboard");
-      router.refresh();
+      // One navigation only: following it with a refresh rendered the home page twice.
+      router.replace(json.mustChangePassword ? "/change-password" : "/dashboard");
+      return;
     } catch {
       setError("Could not reach the server. Check your connection and try again.");
     } finally {

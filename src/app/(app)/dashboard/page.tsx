@@ -57,18 +57,19 @@ export default async function Dashboard() {
   const user = await currentUser();
   if (!user) redirect("/login");
   const student = user.role === "STUDENT";
-  const steps = await nextSteps(user);
-  const [daily, progress] = await Promise.all([dailyProblem(user), student ? studentProgress(user.institutionId, user.id) : null]);
-  const learning = student ? await learningPath(user) : null;
-  const level = progress?.summary.level;
-  const announcements = await announcementsFor(user);
-  const allowed = student ? [] : await staffCohortIds(user);
-  const staffCohorts: { _id: unknown; name: string }[] = student ? [] : await Cohort.find({ institutionId: user.institutionId, ...(allowed ? { _id: { $in: allowed } } : {}) }).select("name").sort({ name: 1 }).lean();
-  const [learner, staff, modules] = await Promise.all([
+  // Everything the page needs is asked for at once; one after another, each wait added to the load time.
+  const [steps, daily, progress, learning, announcements, staffCohorts, learner, staff, modules] = await Promise.all([
+    nextSteps(user),
+    dailyProblem(user),
+    student ? studentProgress(user.institutionId, user.id) : null,
+    student ? learningPath(user) : null,
+    announcementsFor(user),
+    student ? [] : staffCohortIds(user).then(allowed => Cohort.find({ institutionId: user.institutionId, ...(allowed ? { _id: { $in: allowed } } : {}) }).select("name").sort({ name: 1 }).lean() as Promise<{ _id: unknown; name: string }[]>),
     student ? studentDashboard(user) : null,
     student ? null : staffDashboard(user),
     student ? (eligibility(user.id, user.institutionId) as Promise<ModuleState[]>) : [],
   ]);
+  const level = progress?.summary.level;
   const upcoming: Upcoming[] = (learner ?? staff)!.upcoming;
   const headline = user.role === "ADMIN" ? "Here is what is happening across your institution." : user.role === "INSTRUCTOR" ? "Here is what your cohorts need from you." : "Here is what to work on and what is coming up.";
 

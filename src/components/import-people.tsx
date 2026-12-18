@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { parseCsv } from "@/lib/csv";
+import { FileDrop } from "@/components/file-drop";
 
 type Row = { row: number; name: string; email: string; role: string; cohort: string; error?: string; temporaryPassword?: string };
 type Result = { committed: boolean; valid: number; invalid: number; rows: Row[] };
@@ -60,7 +61,7 @@ export function ImportPeople() {
       {!result?.committed && (
         <>
           <p className="prose" style={{ margin: 0 }}>Columns: <strong>name</strong>, <strong>email</strong>, and optionally <strong>role</strong> (student or instructor), <strong>cohort</strong> (its short code) and <strong>leetcode</strong>. Nothing is created until you confirm. <button type="button" className="plain-button row-link" onClick={() => download("people-template.csv", SAMPLE)}>Download a template</button></p>
-          <label className="field">CSV file<input type="file" accept=".csv,text/csv" onChange={e => choose(e.target.files?.[0])} /></label>
+          <FileDrop onFile={choose} busy={busy} note={rows ? `${rows.length} ${rows.length === 1 ? "row" : "rows"}` : undefined} />
         </>
       )}
       {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}

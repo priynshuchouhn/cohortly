@@ -16,8 +16,8 @@ export function RegisterForm() {
       const r = await fetch("/api/auth/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
       const json = await r.json().catch(() => ({}));
       if (!r.ok) return setError(json.error || "Could not create your account. Try again.");
-      router.push("/dashboard");
-      router.refresh();
+      router.replace("/dashboard");
+      return;
     } catch {
       setError("Could not reach the server. Check your connection and try again.");
     } finally {

@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { Download } from "lucide-react";
 import { parseCsv } from "@/lib/csv";
+import { FileDrop } from "@/components/file-drop";
 
 type Kind = "daily" | "modules" | "curriculum";
 type Line = { row: number; cells: string[]; error?: string; note?: string };
@@ -83,8 +85,9 @@ export function BulkUpload({ kind, courseId }: { kind: Kind; courseId: string })
   }
   return (
     <div className="form">
-      <p className="prose" style={{ margin: 0 }}>{spec.columns} Nothing is added until you confirm. <button type="button" className="plain-button row-link" onClick={template}>Download a template</button></p>
-      <label className="field"><span>CSV file<b className="req" aria-hidden="true">*</b></span><input type="file" accept=".csv,text/csv" onChange={e => choose(e.target.files?.[0])} /></label>
+      <p className="prose" style={{ margin: 0 }}>{spec.columns} Nothing is added until you confirm.</p>
+      <div><button type="button" className="button secondary small" onClick={template}><Download size={14} aria-hidden="true" /> Download a template</button></div>
+      <FileDrop onFile={choose} busy={busy} note={rows ? `${rows.length} ${rows.length === 1 ? "row" : "rows"}` : undefined} />
       {error && <p className="error" role="alert" style={{ margin: 0 }}>{error}</p>}
       {result && (
         <>

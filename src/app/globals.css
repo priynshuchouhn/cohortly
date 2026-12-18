@@ -844,3 +844,24 @@ button.line-no:hover, button.line-no:focus-visible { color: #fff; background: va
 .plain-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .plain-list li { display: grid; gap: 2px; }
 a.pill { text-decoration: none; }
+
+/* Drag-and-drop file area */
+.file-drop-wrap { display: grid; gap: 6px; }
+.file-drop-label { font-size: 13px; font-weight: 600; color: var(--ink); }
+.file-drop-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.file-drop { display: grid; justify-items: center; gap: 4px; padding: 26px 16px; text-align: center; cursor: pointer; border: 2px dashed var(--line-strong); border-radius: var(--radius); background: var(--surface-2); color: var(--muted); transition: border-color .15s, background .15s; }
+.file-drop svg { width: 30px; height: 30px; color: var(--primary); margin-bottom: 4px; }
+.file-drop strong { color: var(--ink); font-size: 15px; }
+.file-drop span { font-size: 13px; }
+.file-drop u { color: var(--primary); font-weight: 600; text-underline-offset: 2px; }
+.file-drop:hover, .file-drop.over { border-color: var(--primary); background: var(--primary-soft); }
+.file-drop.over { border-style: solid; }
+.file-drop-wrap:has(.file-drop-input:focus-visible) .file-drop, .file-drop-wrap:has(.file-drop-input:focus-visible) .file-chosen { outline: 2px solid var(--primary); outline-offset: 2px; }
+.file-chosen { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); }
+.file-chosen > svg { flex: none; width: 26px; height: 26px; color: var(--primary); }
+.file-chosen > div { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.file-chosen strong { font-size: 14px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-chosen span { font-size: 12px; color: var(--muted); }
+.file-remove { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--muted); }
+.file-remove:hover { background: var(--surface-2); color: var(--danger); }
+@media (prefers-reduced-motion: reduce) { .file-drop { transition: none; } }
