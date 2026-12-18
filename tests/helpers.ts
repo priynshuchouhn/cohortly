@@ -12,7 +12,9 @@ export function pointAtTestDatabase() {
     if (!base) throw new Error("Set TEST_MONGODB_URI or MONGODB_URI to run the route tests");
     const url = new URL(base);
     url.pathname = "/cohortly_test";
-    uri = url.toString();
+    // Never run tests on a hosted cluster by accident: when the app points at one, use the local Docker database instead.
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) && url.protocol === "mongodb:";
+    uri = local ? url.toString() : "mongodb://cohortly:cohortly-dev-password@127.0.0.1:27017/cohortly_test?authSource=admin";
   }
   if (!/test/i.test(new URL(uri).pathname)) throw new Error("The test database name must contain 'test'");
   process.env.MONGODB_URI = uri;

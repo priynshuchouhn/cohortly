@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { sessionCookieOptions, setSessionCookie } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { User } from "@/lib/models";
+import { register } from "@/lib/join";
 import { googleConfig, googleEmail } from "@/lib/google";
 
 const OAUTH_COOKIE = "cohortly_oauth";
@@ -25,9 +26,11 @@ export async function GET(req: NextRequest) {
     const email = await googleEmail(config, code, nonce);
     if (!email) return fail("google_failed");
     await connectDb();
-    // Accounts are created by the institution; Google sign-in never creates one.
-    const user = await User.findOne({ email, status: "ACTIVE" }).select("_id").lean();
-    if (!user) return fail("google_no_account");
+    // A first Google sign-in registers a student, who then needs a join code like anyone else.
+    // An account that exists but was deactivated is never revived this way.
+    let user = await User.findOne({ email }).select("_id status").lean();
+    if (user && user.status !== "ACTIVE") return fail("google_no_account");
+    if (!user) user = await register({ email, name: email.split("@")[0], password: crypto.randomBytes(24).toString("base64url") });
     const res = NextResponse.redirect(new URL("/dashboard", req.url));
     res.cookies.set(OAUTH_COOKIE, "", { ...sessionCookieOptions(), expires: new Date(0) });
     await setSessionCookie(res, String(user._id));

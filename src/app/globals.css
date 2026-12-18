@@ -801,3 +801,19 @@ button.line-no:hover, button.line-no:focus-visible { color: #fff; background: va
 .policy-more { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--primary); font-weight: 600; font-size: 14px; }
 .policy-more svg { width: 16px; height: 16px; }
 @media (max-width: 700px) { .policy-cards { grid-template-columns: 1fr; } }
+
+/* Join codes and join requests */
+.login-join { font-size: 14px; margin: 16px 0 0; color: var(--text); }
+.join-code { display: grid; gap: 2px; }
+.join-code code { font: 600 14px var(--mono); letter-spacing: 0.06em; color: var(--ink); user-select: all; }
+.join-code-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
+.panel-head h2 .pill { margin-left: 6px; vertical-align: middle; }
+.muted { color: var(--muted); font-size: 13px; }
+.join-gate { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; background: var(--bg); }
+.join-gate-card { width: min(100%, 460px); background: var(--surface, #fff); border: 1px solid var(--line); border-radius: var(--radius); padding: 28px; display: grid; gap: 14px; }
+.join-gate-card .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--ink); }
+.join-gate-card h1 { font-size: 24px; margin: 6px 0 0; }
+.join-gate-card > p { margin: 0; color: var(--text); line-height: 1.55; }
+.join-wait { display: grid; gap: 12px; background: var(--primary-soft); border-radius: var(--radius-sm); padding: 16px; color: var(--ink); }
+.join-wait p { margin: 4px 0 0; font-size: 14px; line-height: 1.55; color: var(--text); }
+.join-gate-out { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 14px; }

@@ -7,6 +7,9 @@ dotenv.config({ path: ".env.local" });
 dotenv.config({ path: ".env" });
 
 async function seed(){
+// The seed deletes data. Refuse to touch anything but a local database unless explicitly allowed.
+const target=process.env.MONGODB_URI??"";
+if(!/^mongodb:\/\/([^@/]*@)?(localhost|127\.0\.0\.1)[:/]/.test(target)&&process.env.SEED_ALLOW_REMOTE!=="1"){console.error("Refusing to seed: MONGODB_URI is not a local database. Set SEED_ALLOW_REMOTE=1 only if you really mean to.");process.exit(1);}
 const { connectDb } = await import("../src/lib/db");
 const { Absence, Announcement, Assignment, Quiz, QuizAttempt, Attendance, Audit, Cohort, Course, DailySolve, Institution, Module, Notification, Post, Practice, Reminder, Session, Submission, User } = await import("../src/lib/models");
 await connectDb();

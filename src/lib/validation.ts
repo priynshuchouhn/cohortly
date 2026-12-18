@@ -31,7 +31,7 @@ export const courseSchema = z.object({
 });
 
 export const cohortSchema = z
-  .object({ courseId: objectId.optional(), name: z.string().trim().min(2), code: z.string().trim().min(2).max(12), startDate: z.coerce.date(), endDate: z.coerce.date() })
+  .object({ courseId: objectId.optional(), name: z.string().trim().min(2), code: z.string().trim().min(2).max(12), startDate: z.coerce.date(), endDate: z.coerce.date(), instructorIds: z.array(objectId).max(20).optional() })
   .refine(x => x.endDate > x.startDate, { message: "End date must follow start date", path: ["endDate"] });
 
 export const sessionSchema = z
@@ -240,6 +240,7 @@ const importRow = z.object({
   leetcodeUsername: z.string().trim().max(40).optional(),
 });
 export const importRowSchema = importRow;
+export const bulkSchema = z.object({ kind: z.enum(["daily", "modules", "curriculum"]), courseId: objectId.optional(), rows: z.array(z.record(z.string(), z.string())).min(1, "The file has no rows").max(500, "Upload at most 500 rows at a time"), commit: z.boolean().optional() });
 export const importSchema = z.object({ rows: z.array(z.record(z.string(), z.string())).min(1, "The file has no rows").max(300, "Import at most 300 people at a time"), commit: z.boolean().optional() });
 
 export const inlineCommentSchema = z.object({ versionId: objectId, line: z.number().int().min(1).max(100_000), text: z.string().trim().min(1).max(2000) });
@@ -249,3 +250,12 @@ export const absenceSchema = z.object({ sessionId: objectId, reason: z.string().
 export const practiceSchema = z.object({ courseId: objectId.optional(), title: z.string().trim().min(2).max(120), url: z.string().trim().url().refine(u => /^https?:\/\//i.test(u), "Use an http or https link").optional().or(z.literal("")), difficulty: z.enum(["EASY", "MEDIUM", "HARD"]) });
 export const absenceDecisionSchema = z.object({ status: z.enum(["APPROVED", "DECLINED"]) });
 export const pushSubscriptionSchema = z.object({ endpoint: z.string().url().max(1000), keys: z.object({ p256dh: z.string().min(10).max(300), auth: z.string().min(10).max(300) }) });
+
+export const registerSchema = z.object({
+  name: z.string().trim().min(2, "Enter your full name").max(80),
+  email: z.string().trim().toLowerCase().email("Enter a valid email address").max(200),
+  password: z.string().min(10, "Use at least 10 characters").max(128),
+});
+export const joinSchema = z.object({ code: z.string().trim().min(4, "Enter the join code from your instructor").max(20) });
+export const joinDecisionSchema = z.object({ ids: z.array(objectId).min(1, "Pick at least one request").max(300), action: z.enum(["APPROVE", "DECLINE"]) });
+export const joinCodeSchema = z.object({ action: z.enum(["ROTATE", "OPEN", "CLOSE"]) });

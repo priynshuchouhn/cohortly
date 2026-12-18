@@ -8,6 +8,7 @@ import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { Module, Practice } from "@/lib/models";
 import { courseFor, listCourses, type CourseRow } from "@/lib/courses";
+import { BulkUpload } from "@/components/bulk-upload";
 import { ActionButton } from "@/components/action-button";
 import { eligibility } from "@/lib/services";
 
@@ -69,9 +70,13 @@ export default async function Curriculum({ searchParams }: { searchParams: Promi
         title={courses.length > 1 || !student ? `Curriculum: ${course.name}` : "Curriculum"}
         subtitle={student ? "Work through the modules in order. Open one for its notes, videos, practice and assignments." : "The modules students work through in order. Open one to add notes, videos and practice questions."}
         action={admin ? (
-          <Modal label="Add module" title="Add module">
-            <ApiForm action="/api/modules" submitLabel="Add module" success="Module added"><input type="hidden" name="courseId" value={courseId} /><ModuleFields nextOrder={nextOrder} /></ApiForm>
-          </Modal>
+          <div className="actions">
+            <Modal label="Upload curriculum" title={`Upload curriculum for ${course.name}`} secondary><BulkUpload kind="curriculum" courseId={courseId} /></Modal>
+            <Modal label="Upload modules" title={`Upload modules for ${course.name}`} secondary><BulkUpload kind="modules" courseId={courseId} /></Modal>
+            <Modal label="Add module" title="Add module">
+              <ApiForm action="/api/modules" submitLabel="Add module" success="Module added"><input type="hidden" name="courseId" value={courseId} /><ModuleFields nextOrder={nextOrder} /></ApiForm>
+            </Modal>
+          </div>
         ) : undefined}
       />
       {!student && (
@@ -128,6 +133,8 @@ export default async function Curriculum({ searchParams }: { searchParams: Promi
         <section className="panel" style={{ marginTop: 16 }}>
           <div className="panel-head">
             <h2>Daily problems</h2>
+            <div className="actions">
+            <Modal label="Upload CSV" title="Upload daily problems" secondary><BulkUpload kind="daily" courseId={courseId} /></Modal>
             <Modal label="Add problem" title="Add a daily problem">
               <ApiForm action="/api/practice" submitLabel="Add problem" success="Added to the daily pool">
                 <label className="field"><span>Title<b className="req" aria-hidden="true">*</b></span><input name="title" minLength={2} maxLength={120} required placeholder="Valid Parentheses" /></label>
@@ -138,6 +145,7 @@ export default async function Curriculum({ searchParams }: { searchParams: Promi
                 </label>
               </ApiForm>
             </Modal>
+            </div>
           </div>
           <p className="prose" style={{ marginTop: 0 }}>Each cohort gets one of these a day, in order, and the list repeats when it runs out. Students mark it solved themselves for a little XP; it does not affect marks or leaderboard points.</p>
           {pool.length ? (

@@ -48,7 +48,7 @@ export default async function Home() {
                 <Link className="button" href="/login">Sign in<ArrowRight aria-hidden="true" /></Link>
                 <Link className="button secondary" href="#features">See what it does</Link>
               </div>
-              <p className="hero-note">Accounts are created by your institution. Ask your instructor if you do not have one.</p>
+              <p className="hero-note">New student? <Link className="link" href="/register">Create an account</Link>, then join with the code from your instructor.</p>
             </div>
             <div className="hero-preview" aria-hidden="true">
               <div className="preview-card">

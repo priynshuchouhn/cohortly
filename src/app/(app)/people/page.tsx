@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { JoinRequests } from "@/components/join-requests";
+import { listJoinRequests, showCode } from "@/lib/join";
 import { ImportPeople } from "@/components/import-people";
 import { Filters, Pager } from "@/components/pager";
 import { pageOf, peopleFilter } from "@/lib/listing";
@@ -18,7 +20,7 @@ import { peopleScope, staffCohortIds } from "@/lib/services";
 export const dynamic = "force-dynamic";
 
 type Person = { enrollmentDate?: Date; _id: unknown; name: string; email: string; role: string; status: string; leetcodeUsername?: string; leetcode?: { easy?: number; medium?: number; hard?: number; syncedAt?: Date; error?: string }; cohortId?: { _id: unknown; name?: string } };
-type CohortRow = { courseId?: unknown; _id: unknown; name: string; code: string; status: string; startDate?: Date; endDate?: Date; instructorIds?: { _id: unknown; name?: string }[] };
+type CohortRow = { courseId?: unknown; _id: unknown; name: string; code: string; status: string; startDate?: Date; endDate?: Date; instructorIds?: { _id: unknown; name?: string }[]; joinCode?: string; joinOpen?: boolean };
 const day = (d?: Date) => (d ? new Date(d).toISOString().slice(0, 10) : undefined);
 
 type Params = Record<string, string | string[] | undefined>;
@@ -46,6 +48,8 @@ export default async function People({ searchParams }: { searchParams: Promise<P
     Cohort.find(cohortQuery).populate("instructorIds", "name").sort({ startDate: -1 }).lean() as Promise<CohortRow[]>,
     User.aggregate([{ $match: { institutionId: new Types.ObjectId(me.institutionId), role: "STUDENT" } }, { $group: { _id: "$cohortId", n: { $sum: 1 } } }]) as Promise<{ _id: unknown; n: number }[]>,
   ]);
+  const waiting = (await listJoinRequests(me) as { _id: unknown; createdAt: Date; cohortId?: { name?: string }; userId?: { name?: string; email?: string } }[])
+    .map(r => ({ id: String(r._id), name: r.userId?.name ?? "—", email: r.userId?.email ?? "", cohort: r.cohortId?.name ?? "—", asked: format(new Date(r.createdAt), "d MMM, HH:mm") }));
   const members = (cohort: CohortRow) => counts.find(c => String(c._id) === String(cohort._id))?.n ?? 0;
   const filtered = ["q", "role", "status", "cohort"].some(k => one(params[k]));
 
@@ -57,7 +61,6 @@ export default async function People({ searchParams }: { searchParams: Promise<P
         action={
           <>
             <ActionButton action="/api/leetcode/sync" label="Sync LeetCode" success="LeetCode profiles refreshed" title="Refresh solved counts from LeetCode" />
-            {admin && <>
             <Modal label="New cohort" title="New cohort" secondary>
               <ApiForm action="/api/cohorts" submitLabel="Create cohort" success="Cohort created">
                 <label className="field"><span>Name<b className="req" aria-hidden="true">*</b></span><input name="name" minLength={2} required placeholder="DSA Autumn 2027" /></label>
@@ -67,8 +70,16 @@ export default async function People({ searchParams }: { searchParams: Promise<P
                   <label className="field"><span>Starts<b className="req" aria-hidden="true">*</b></span><input name="startDate" type="date" required /></label>
                   <label className="field"><span>Ends<b className="req" aria-hidden="true">*</b></span><input name="endDate" type="date" required /></label>
                 </div>
+                {admin ? (
+                  <label className="field">Instructors <span className="optional">hold Ctrl or Cmd to pick several</span>
+                    <select name="instructorIds" multiple size={Math.min(5, Math.max(2, instructors.length))}>
+                      {instructors.map(i => <option key={String(i._id)} value={String(i._id)}>{i.name}</option>)}
+                    </select>
+                  </label>
+                ) : <p className="prose" style={{ margin: 0 }}>You will be the instructor of this cohort. Students join it with a join code that is created for you.</p>}
               </ApiForm>
             </Modal>
+            {admin && <>
             <Modal label="Import CSV" title="Import people" secondary><ImportPeople /></Modal>
             <Modal label="Add person" title="Add person">
               <ApiForm
@@ -97,9 +108,10 @@ export default async function People({ searchParams }: { searchParams: Promise<P
         }
       />
       <div className="stack">
+        {waiting.length > 0 && <JoinRequests requests={waiting} />}
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Cohort</th><th>Course</th><th>Code</th><th>Dates</th><th>Instructors</th><th>Students</th><th>Status</th>{admin && <th />}</tr></thead>
+            <thead><tr><th>Cohort</th><th>Course</th><th>Code</th><th>Dates</th><th>Instructors</th><th>Students</th><th>Join code</th><th>Status</th><th /></tr></thead>
             <tbody>
               {cohorts.length ? cohorts.map(c => (
                 <tr key={String(c._id)}>
@@ -109,8 +121,20 @@ export default async function People({ searchParams }: { searchParams: Promise<P
                   <td>{c.startDate ? format(new Date(c.startDate), "d MMM yyyy") : "—"} – {c.endDate ? format(new Date(c.endDate), "d MMM yyyy") : "—"}</td>
                   <td>{[...(c.instructorIds ?? []).map(i => i.name), ...instructors.filter(p => String(p.cohortId?._id) === String(c._id)).map(p => p.name)].filter((n, i, all) => n && all.indexOf(n) === i).join(", ") || "—"}</td>
                   <td>{members(c)}</td>
+                  <td>
+                    {c.joinCode ? (
+                      <div className="join-code">
+                        <code title="Students enter this after they sign in">{showCode(c.joinCode)}</code>
+                        {c.joinOpen === false && <span className="pill grey">closed</span>}
+                        <span className="join-code-actions">
+                          <ActionButton action={`/api/cohorts/${c._id}/join-code`} body={{ action: "ROTATE" }} label="New code" className="plain-button link" confirm={`Replace the join code for ${c.name}? The current code stops working straight away.`} success="New join code created" />
+                          <ActionButton action={`/api/cohorts/${c._id}/join-code`} body={{ action: c.joinOpen === false ? "OPEN" : "CLOSE" }} label={c.joinOpen === false ? "Open joining" : "Close joining"} className="plain-button link" success={c.joinOpen === false ? "Students can join again" : "Joining closed"} />
+                        </span>
+                      </div>
+                    ) : <ActionButton action={`/api/cohorts/${c._id}/join-code`} body={{ action: "ROTATE" }} label="Create join code" className="button secondary small" success="Join code created" />}
+                  </td>
                   <td><span className={`pill ${c.status === "ACTIVE" ? "" : "grey"}`}>{c.status.toLowerCase()}</span></td>
-                  {admin && (
+                  {(
                     <td>
                       <Modal label="Edit" title={`Edit ${c.name}`} link>
                         <ApiForm action={`/api/cohorts/${c._id}`} method="PATCH" submitLabel="Save changes" success="Cohort updated">
@@ -126,17 +150,17 @@ export default async function People({ searchParams }: { searchParams: Promise<P
                             <label className="field">Starts<input name="startDate" type="date" defaultValue={day(c.startDate)} /></label>
                             <label className="field">Ends<input name="endDate" type="date" defaultValue={day(c.endDate)} /></label>
                           </div>
-                          <label className="field">Instructors <span className="optional">hold Ctrl or Cmd to pick several</span>
+                          {admin && <label className="field">Instructors <span className="optional">hold Ctrl or Cmd to pick several</span>
                             <select name="instructorIds" multiple size={Math.min(5, Math.max(2, instructors.length))} defaultValue={(c.instructorIds ?? []).map(i => String(i._id))}>
                               {instructors.map(i => <option key={String(i._id)} value={String(i._id)}>{i.name}</option>)}
                             </select>
-                          </label>
+                          </label>}
                         </ApiForm>
                       </Modal>
                     </td>
                   )}
                 </tr>
-              )) : <tr><td colSpan={7} className="empty">No cohorts yet.</td></tr>}
+              )) : <tr><td colSpan={9} className="empty">No cohorts yet.</td></tr>}
             </tbody>
           </table>
         </div>

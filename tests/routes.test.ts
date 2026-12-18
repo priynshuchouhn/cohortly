@@ -73,7 +73,6 @@ describe("role permissions", () => {
       call((await import("@/app/api/audit/route")).GET, { as: teacher }),
       call((await import("@/app/api/people/import/route")).POST, { as: teacher, body: { rows: [{ name: "X Y", email: "x@y.dev" }] } }),
       call((await import("@/app/api/people/[id]/route")).PATCH, { as: teacher, id: w.ids.sam, body: { name: "Changed" }, method: "PATCH" }),
-      call((await import("@/app/api/cohorts/route")).POST, { as: teacher, body: {} }),
     ];
     for (const res of await Promise.all(attempts)) expect(res.status).toBe(403);
   });
@@ -1116,5 +1115,161 @@ describe("profile", () => {
     expect((await patch({ bio: null })).status).toBe(200);
     expect((await patch({ emailNotifications: false })).status).toBe(200);
     expect(await User.findById(w.ids.lee).lean()).toMatchObject({ bio: "", name: "Lee Updated", emailNotifications: false });
+  });
+});
+
+describe("bulk upload", () => {
+  const send = async (as: string, body: unknown) => call((await import("@/app/api/import/route")).POST, { as, body });
+
+  it("is for staff only and previews without writing", async () => {
+    const { Practice } = await import("@/lib/models");
+    const rows = [{ title: "Bulk One", link: "https://leetcode.com/problems/one/", difficulty: "easy", tags: "arrays|hashing" }, { title: "Bulk One" }, { title: "X" }, { title: "Bulk Hard", difficulty: "impossible" }];
+    expect((await send(w.tokens.lee, { kind: "daily", rows })).status).toBe(403);
+    const before = await Practice.countDocuments({ institutionId: w.institutionId });
+    const preview = await send(w.tokens.teacher, { kind: "daily", rows });
+    expect(preview.status).toBe(200);
+    expect(preview.data).toMatchObject({ committed: false, valid: 1, invalid: 3 });
+    expect(await Practice.countDocuments({ institutionId: w.institutionId })).toBe(before);
+    expect((await send(w.tokens.teacher, { kind: "daily", rows, commit: true })).status).toBe(201);
+    expect(await Practice.findOne({ title: "Bulk One" }).lean()).toMatchObject({ difficulty: "EASY", tags: ["arrays", "hashing"] });
+    // A second upload of the same file adds nothing.
+    expect((await send(w.tokens.teacher, { kind: "daily", rows, commit: true })).data).toMatchObject({ valid: 0 });
+    expect(await Practice.countDocuments({ institutionId: w.institutionId })).toBe(before + 1);
+  });
+
+  it("numbers new modules around the positions already taken", async () => {
+    const { Module } = await import("@/lib/models");
+    const top = (await Module.find({ institutionId: w.institutionId }).sort({ order: -1 }).limit(1).lean())[0].order;
+    const rows = [
+      { name: "Bulk Graphs", objectives: "BFS|DFS", status: "draft" }, { name: "Bulk Tries", position: String(top + 1) },
+      { name: "Bulk Heaps", position: String(w.mod.order) }, { name: "Bulk Graphs" }, { name: "Bulk Bad", position: "two" },
+    ];
+    const res = (await send(w.tokens.admin, { kind: "modules", rows, commit: true })).data;
+    expect(res).toMatchObject({ valid: 2, invalid: 3 });
+    expect(await Module.findOne({ name: "Bulk Tries" }).lean()).toMatchObject({ order: top + 1, status: "PUBLISHED", minimumVerified: 3 });
+    expect(await Module.findOne({ name: "Bulk Graphs" }).lean()).toMatchObject({ order: top + 2, status: "DRAFT", objectives: ["BFS", "DFS"] });
+  });
+
+  it("builds modules and their material from one curriculum file", async () => {
+    const { Module } = await import("@/lib/models");
+    const rows = [
+      { module: "Bulk DP", type: "module", description: "Dynamic programming" },
+      { module: "Bulk DP", type: "note", title: "DP patterns", link: "https://example.com/dp" },
+      { module: "Bulk DP", type: "video", title: "DP intro", link: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" },
+      { module: "Bulk DP", type: "video", title: "Not a video", link: "https://example.com/v" },
+      { module: "Bulk DP", type: "practice", title: "Climbing Stairs", link: "https://leetcode.com/problems/climbing-stairs/", difficulty: "easy" },
+      { module: "Bulk DP", type: "note", title: "No link" },
+      { module: w.mod.name, type: "practice", title: "Bulk Extra", difficulty: "hard" },
+      { module: "Bulk DP", type: "quiz", title: "Nope" },
+    ];
+    const preview = (await send(w.tokens.teacher, { kind: "curriculum", rows })).data;
+    expect(preview).toMatchObject({ valid: 5, invalid: 3 });
+    expect(await Module.findOne({ name: "Bulk DP" })).toBeNull();
+    expect((await send(w.tokens.teacher, { kind: "curriculum", rows, commit: true })).status).toBe(201);
+    const dp = await Module.findOne({ name: "Bulk DP" }).lean();
+    expect(dp).toMatchObject({ description: "Dynamic programming" });
+    expect([dp.notes.length, dp.videos.length, dp.practice.length]).toEqual([1, 1, 1]);
+    expect(dp.videos[0].youtubeId).toBe("dQw4w9WgXcQ");
+    const old = await Module.findById(w.mod._id).lean();
+    expect(old.practice.some((p: { title: string; difficulty: string }) => p.title === "Bulk Extra" && p.difficulty === "HARD")).toBe(true);
+    // Uploading it again changes nothing.
+    expect((await send(w.tokens.teacher, { kind: "curriculum", rows, commit: true })).data).toMatchObject({ valid: 0 });
+  });
+});
+
+describe("cohorts and joining", () => {
+  const post = async (path: "cohorts" | "join" | "requests", options: Parameters<typeof call>[1]) => {
+    const handler = path === "cohorts" ? (await import("@/app/api/cohorts/route")).POST : path === "join" ? (await import("@/app/api/join/route")).POST : (await import("@/app/api/join-requests/route")).POST;
+    return call(handler, options);
+  };
+  const dates = { startDate: "2027-06-01", endDate: "2027-09-01" };
+  let cohortId = "", code = "";
+
+  it("lets an instructor create a cohort they then teach, and an admin pick the instructors", async () => {
+    const { Cohort } = await import("@/lib/models");
+    expect((await post("cohorts", { as: w.tokens.lee, body: { name: "Nope", code: "NOPE", ...dates } })).status).toBe(403);
+    const mine = await post("cohorts", { as: w.tokens.teacher, body: { name: "Gamma", code: "GAM1", ...dates, instructorIds: [w.ids.betaTeacher] } });
+    expect(mine.status).toBe(201);
+    cohortId = id(mine.data);
+    code = mine.data.joinCode;
+    expect(code).toMatch(/^[A-Z2-9]{8}$/);
+    expect(mine.data.instructorIds.map(String)).toEqual([w.ids.teacher]);
+    expect((await post("cohorts", { as: w.tokens.teacher, body: { name: "Gamma again", code: "GAM1", ...dates } })).status).toBe(409);
+    const byAdmin = await post("cohorts", { as: w.tokens.admin, body: { name: "Delta", code: "DEL1", ...dates, instructorIds: [w.ids.betaTeacher] } });
+    expect(byAdmin.data.instructorIds.map(String)).toEqual([w.ids.betaTeacher]);
+    expect((await post("cohorts", { as: w.tokens.admin, body: { name: "Bad", code: "BAD1", ...dates, instructorIds: [w.ids.lee] } })).status).toBe(400);
+    // An instructor edits their own cohort but not who teaches it, and not someone else's cohort.
+    const patch = (await import("@/app/api/cohorts/[id]/route")).PATCH;
+    expect((await call(patch, { as: w.tokens.teacher, id: cohortId, method: "PATCH", body: { name: "Gamma 2" } })).status).toBe(200);
+    expect((await call(patch, { as: w.tokens.teacher, id: cohortId, method: "PATCH", body: { instructorIds: [w.ids.betaTeacher] } })).status).toBe(403);
+    expect((await call(patch, { as: w.tokens.betaTeacher, id: cohortId, method: "PATCH", body: { name: "Stolen" } })).status).toBe(403);
+    expect((await Cohort.findById(cohortId).lean()).name).toBe("Gamma 2");
+  });
+
+  it("registers a student who can do nothing until a join code is approved", async () => {
+    const { CohortRequest, User, Notification } = await import("@/lib/models");
+    const { createToken } = await import("@/lib/auth");
+    const register = (await import("@/app/api/auth/register/route")).POST;
+    const join = await import("@/app/api/join/route");
+    const requests = await import("@/app/api/join-requests/route");
+    const modules = (await import("@/app/api/modules/route")).GET;
+    const person = (n: number) => ({ name: `Joiner ${n}`, email: `joiner${n}@example.com`, password: "a-long-password" });
+    expect((await call(register, { body: { ...person(1), password: "short" } })).status).toBe(400);
+    expect((await call(register, { body: { ...person(1), email: "joiner1@example.com", role: "ADMIN", cohortId: cohortId } })).status).toBe(201);
+    expect((await call(register, { body: person(1) })).status).toBe(409);
+    for (const n of [2, 3, 4]) expect((await call(register, { body: person(n) })).status).toBe(201);
+    const made = await User.find({ email: /^joiner/ }).sort({ email: 1 }).lean();
+    expect(made.map((u: { role: string; cohortId?: unknown }) => [u.role, u.cohortId])).toEqual(Array(4).fill(["STUDENT", undefined]));
+    expect(String(made[0].institutionId)).toBe(w.institutionId);
+    const tokens = await Promise.all(made.map((u: { _id: unknown }) => createToken(String(u._id))));
+    // Registered and signed in, but shut out of everything except joining.
+    expect((await call(modules, { as: tokens[0] })).status).toBe(403);
+    expect((await call(join.POST, { body: { code } })).status).toBe(401);
+    expect((await call(join.POST, { as: w.tokens.lee, body: { code } })).status).toBe(409);
+    expect((await call(join.POST, { as: tokens[0], body: { code: "WRONG123" } })).status).toBe(400);
+    // The code works with lower case and a dash, as students will type it.
+    const first = await call(join.POST, { as: tokens[0], body: { code: `${code.slice(0, 4)}-${code.slice(4)}`.toLowerCase() } });
+    expect(first.status).toBe(201);
+    expect(first.data).toEqual({ cohort: "Gamma 2" });
+    for (const t of [tokens[0], tokens[1], tokens[2], tokens[3]]) expect((await call(join.POST, { as: t, body: { code } })).status).toBe(201);
+    expect(await CohortRequest.countDocuments({})).toBe(4);
+    expect(await Notification.countDocuments({ userId: w.ids.teacher, type: "JOIN" })).toBe(4);
+    expect((await call(modules, { as: tokens[0] })).status).toBe(403);
+
+    expect((await call(requests.GET, { as: w.tokens.lee })).status).toBe(403);
+    expect((await call(requests.GET, { as: w.tokens.betaTeacher })).data).toHaveLength(0);
+    const mine = (await call(requests.GET, { as: w.tokens.teacher })).data;
+    expect(mine).toHaveLength(4);
+    expect(mine[0].userId).toMatchObject({ name: "Joiner 1", email: "joiner1@example.com" });
+    const ids = mine.map(id);
+    // Another cohort's instructor cannot decide these.
+    expect((await call(requests.POST, { as: w.tokens.betaTeacher, body: { ids, action: "APPROVE" } })).status).toBe(404);
+    expect((await call(requests.POST, { as: w.tokens.teacher, body: { ids: [ids[3]], action: "DECLINE" } })).data).toMatchObject({ done: 1 });
+    expect((await call(requests.POST, { as: w.tokens.teacher, body: { ids: ids.slice(0, 3), action: "APPROVE" } })).data).toMatchObject({ done: 3 });
+    expect(await CohortRequest.countDocuments({})).toBe(0);
+    expect(String((await User.findOne({ email: "joiner2@example.com" }).lean()).cohortId)).toBe(cohortId);
+    expect((await User.findOne({ email: "joiner4@example.com" }).lean()).cohortId).toBeUndefined();
+    expect((await call(modules, { as: tokens[0] })).status).toBe(200);
+    expect((await call(modules, { as: tokens[3] })).status).toBe(403);
+    // The declined student can ask again, and can withdraw the request.
+    expect((await call(join.POST, { as: tokens[3], body: { code } })).status).toBe(201);
+    expect((await call(join.DELETE, { as: tokens[3], method: "DELETE" })).data).toEqual({ cancelled: true });
+    expect(await CohortRequest.countDocuments({})).toBe(0);
+  });
+
+  it("stops accepting a code that was replaced or closed", async () => {
+    const { User } = await import("@/lib/models");
+    const { createToken } = await import("@/lib/auth");
+    const joinCode = (await import("@/app/api/cohorts/[id]/join-code/route")).POST;
+    const join = (await import("@/app/api/join/route")).POST;
+    const late = await createToken(String((await User.findOne({ email: "joiner4@example.com" }).lean())._id));
+    expect((await call(joinCode, { as: w.tokens.betaTeacher, id: cohortId, body: { action: "ROTATE" } })).status).toBe(403);
+    const rotated = await call(joinCode, { as: w.tokens.teacher, id: cohortId, body: { action: "ROTATE" } });
+    expect(rotated.data.joinCode).not.toBe(code);
+    expect((await call(join, { as: late, body: { code } })).status).toBe(400);
+    expect((await call(joinCode, { as: w.tokens.teacher, id: cohortId, body: { action: "CLOSE" } })).data.joinOpen).toBe(false);
+    expect((await call(join, { as: late, body: { code: rotated.data.joinCode } })).status).toBe(400);
+    expect((await call(joinCode, { as: w.tokens.admin, id: cohortId, body: { action: "OPEN" } })).data.joinOpen).toBe(true);
+    expect((await call(join, { as: late, body: { code: rotated.data.joinCode } })).status).toBe(201);
   });
 });

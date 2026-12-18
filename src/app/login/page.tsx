@@ -41,6 +41,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
               <a className="button secondary google" href="/api/auth/google">Continue with Google</a>
             </>
           )}
+          <p className="login-join">New here? <Link className="link" href="/register">Create an account</Link></p>
           <p className="login-legal">By signing in you agree to the <Link className="link" href="/policies/terms">terms of use</Link> and <Link className="link" href="/policies/privacy">privacy policy</Link>.</p>
           {demo && (
             <div className="demo-box">

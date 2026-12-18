@@ -185,6 +185,11 @@ export async function updateCohort(admin: SessionUser, id: string, input: z.infe
   await connectDb();
   const cohort = await Cohort.findOne({ _id: id, institutionId: admin.institutionId });
   if (!cohort) throw notFound("Cohort");
+  if (admin.role !== "ADMIN") {
+    const mine = await staffCohortIds(admin);
+    if (!mine?.includes(String(cohort._id))) throw forbidden();
+    if (input.instructorIds) throw new HttpError(403, "Only an admin can change who teaches a cohort");
+  }
   if (input.instructorIds) {
     const valid = await User.countDocuments({ _id: { $in: input.instructorIds }, institutionId: admin.institutionId, role: "INSTRUCTOR" });
     if (valid !== new Set(input.instructorIds).size) throw new HttpError(400, "Every instructor must belong to your institution");
@@ -193,7 +198,10 @@ export async function updateCohort(admin: SessionUser, id: string, input: z.infe
   if (input.courseId) cohort.courseId = (await requireCourse(admin.institutionId, input.courseId))._id;
   for (const key of ["name", "code", "startDate", "endDate", "status"] as const) if (input[key] !== undefined) cohort.set(key, input[key]);
   if (cohort.startDate && cohort.endDate && cohort.endDate <= cohort.startDate) throw new HttpError(400, "End date must follow start date");
-  await cohort.save();
+  try { await cohort.save(); } catch (error) {
+    if ((error as { code?: number }).code === 11000) throw new HttpError(409, "Another cohort already uses that short code");
+    throw error;
+  }
   await audit(admin, { action: "cohort.update", targetType: "Cohort", targetId: cohort._id, summary: `Edited cohort "${cohort.name}" (${Object.keys(input).join(", ")})` });
   return cohort;
 }

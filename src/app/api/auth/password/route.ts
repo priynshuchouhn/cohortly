@@ -11,7 +11,7 @@ import { passwordChangeSchema } from "@/lib/validation";
 const limiter = createLimiter(5, 15 * 60_000);
 
 export const POST = route(async req => {
-  const actor = await requireUser(req, undefined, { allowPasswordChange: true });
+  const actor = await requireUser(req, undefined, { allowPasswordChange: true, allowNoCohort: true });
   const input = passwordChangeSchema.parse(await req.json());
   limiter.check(actor.id);
 

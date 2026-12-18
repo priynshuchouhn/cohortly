@@ -29,6 +29,16 @@ Seeded accounts use `Cohortly@123`:
 
 All seeded screens are development data. The app does not silently substitute fake records when MongoDB is unavailable.
 
+### Create only a production administrator
+
+Add `SEED_ADMIN_EMAIL` and a password of at least 12 characters to `.env.local`, optionally adjust the institution values from `.env.example`, then run:
+
+```bash
+npm run seed:admin
+```
+
+The command is safe to repeat: it creates a missing institution and administrator, but does not overwrite an existing account. To intentionally reset an existing administrator, run it with `SEED_ADMIN_RESET_PASSWORD=true`, then remove the seed password from `.env.local`.
+
 ## Backend API
 
 - Auth: `POST /api/auth/login`, `logout`, `password`; `GET /api/auth/google` and `/callback`

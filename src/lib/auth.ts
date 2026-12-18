@@ -72,12 +72,14 @@ export async function requestUser(req: NextRequest) {
 }
 
 /** The signed-in user for route handlers. Throws 401/403 instead of returning null. */
-export async function requireUser(req: NextRequest, roles?: Role[], options: { allowPasswordChange?: boolean } = {}) {
+export async function requireUser(req: NextRequest, roles?: Role[], options: { allowPasswordChange?: boolean; allowNoCohort?: boolean } = {}) {
   const user = await requestUser(req);
   if (!user) throw unauthenticated();
   if (user.mustChangePassword && !options.allowPasswordChange) {
     throw new HttpError(403, "Change your temporary password before continuing");
   }
   if (roles && !roles.includes(user.role)) throw forbidden();
+  // A student belongs to the platform only through a cohort: until staff let them into one, nothing else is open.
+  if (user.role === "STUDENT" && !user.cohortId && !options.allowNoCohort) throw new HttpError(403, "Join a cohort to continue");
   return user;
 }

@@ -23,7 +23,13 @@ const InstitutionSchema = new Schema({ name: { type: String, required: true }, s
 // A subject the institution teaches. It owns a curriculum, a daily practice pool, and optionally its own rubric and level names.
 const CourseSchema = new Schema({ institutionId: oid("Institution"), name: { type: String, required: true, trim: true }, description: String, rubric: [{ key: String, label: String, max: Number }], levelNames: [String] }, opts);
 CourseSchema.index({ institutionId: 1, name: 1 }, { unique: true });
-const CohortSchema = new Schema({ name: { type: String, required: true }, code: { type: String, required: true }, institutionId: oid("Institution"), courseId: { type: Schema.Types.ObjectId, ref: "Course", index: true }, startDate: Date, endDate: Date, status: { type: String, enum: ["ACTIVE", "UPCOMING", "COMPLETED"], default: "ACTIVE" }, instructorIds: [{ type: Schema.Types.ObjectId, ref: "User" }] }, opts);
+const CohortSchema = new Schema({ name: { type: String, required: true }, code: { type: String, required: true }, institutionId: oid("Institution"), courseId: { type: Schema.Types.ObjectId, ref: "Course", index: true }, startDate: Date, endDate: Date, status: { type: String, enum: ["ACTIVE", "UPCOMING", "COMPLETED"], default: "ACTIVE" }, instructorIds: [{ type: Schema.Types.ObjectId, ref: "User" }],
+  // What a student types to ask to join. Random, unlike the short code, and can be replaced or switched off.
+  joinCode: { type: String, unique: true, sparse: true }, joinOpen: { type: Boolean, default: true } }, opts);
+// A signed-in student who entered a join code and is waiting for staff to let them into the cohort.
+const CohortRequestSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), userId: { type: Schema.Types.ObjectId, ref: "User", required: true, unique: true } }, opts);
+CohortRequestSchema.index({ cohortId: 1, createdAt: 1 });
+export const CohortRequest = models.CohortRequest || model("CohortRequest", CohortRequestSchema);
 CohortSchema.index({ institutionId: 1, code: 1 }, { unique: true });
 
 const ModuleSchema = new Schema({ institutionId: oid("Institution"), courseId: { type: Schema.Types.ObjectId, ref: "Course", index: true }, name: { type: String, required: true }, description: String, objectives: [String], order: { type: Number, required: true }, minimumVerified: { type: Number, default: 3, min: 1 }, status: { type: String, enum: ["DRAFT", "PUBLISHED"], default: "PUBLISHED" },
