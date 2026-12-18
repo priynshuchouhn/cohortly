@@ -21,39 +21,50 @@ export default async function SettingsPage() {
   const [settings, account] = await Promise.all([getSettings(me.institutionId), User.findById(me.id).select("+calendarToken").lean()]);
   const admin = me.role === "ADMIN";
   const num = (name: string, label: string, value: number, min: number, max: number, hint?: string) => (
-    <label className="field"><span>{label}<b className="req" aria-hidden="true">*</b></span>{hint && <span className="optional">{hint}</span>}<input name={name} type="number" min={min} max={max} step={1} required defaultValue={value} /></label>
+    <label className="field numeric-field"><span>{label}<b className="req" aria-hidden="true">*</b></span><span className={`optional${hint ? "" : " optional-empty"}`}>{hint || "No additional rule"}</span><input name={name} type="number" min={min} max={max} step={1} required defaultValue={value} /></label>
   );
 
   return (
     <>
       <PageHeader title="Settings" subtitle={admin ? `${settings.name} and this device` : "This device and your calendar"} action={admin ? <Link className="button secondary" href="/audit">Audit log</Link> : undefined} />
-      <div className="settings-grid">
-        <section className="panel">
-          <div className="panel-head"><h2>This device</h2></div>
-          <DeviceSettings vapidKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY ? process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY : undefined} />
-        </section>
-        <section className="panel">
-          <div className="panel-head"><h2>Email</h2></div>
-          <EmailToggle initial={(await User.findById(me.id).select("emailNotifications").lean())?.emailNotifications !== false} configured={mailConfigured()} />
-        </section>
-        <section className="panel">
-          <div className="panel-head"><h2>Phone notifications with ntfy</h2></div>
-          <NtfySetup initial={(await User.findById(me.id).select("+ntfyTopic").lean())?.ntfyTopic} server={ntfyServer()} enabled={ntfyEnabled()} />
-        </section>
-        <section className="panel">
-          <div className="panel-head"><h2>Calendar feed</h2></div>
-          <CalendarLink exists={Boolean(account?.calendarToken)} />
+      <div className="settings-page">
+        <section className="settings-group" aria-labelledby="personal-settings-heading">
+          <div className="settings-group-head">
+            <div><h2 id="personal-settings-heading">Your connections</h2><p>Choose how Cohortly reaches you on this device.</p></div>
+          </div>
+          <div className="settings-grid settings-grid-personal">
+            <section className="panel settings-card">
+              <div className="panel-head"><h2>This device</h2></div>
+              <DeviceSettings vapidKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY ? process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY : undefined} />
+            </section>
+            <section className="panel settings-card">
+              <div className="panel-head"><h2>Phone notifications with ntfy</h2></div>
+              <NtfySetup initial={(await User.findById(me.id).select("+ntfyTopic").lean())?.ntfyTopic} server={ntfyServer()} enabled={ntfyEnabled()} />
+            </section>
+            <section className="panel settings-card">
+              <div className="panel-head"><h2>Email</h2></div>
+              <EmailToggle initial={(await User.findById(me.id).select("emailNotifications").lean())?.emailNotifications !== false} configured={mailConfigured()} />
+            </section>
+            <section className="panel settings-card">
+              <div className="panel-head"><h2>Calendar feed</h2></div>
+              <CalendarLink exists={Boolean(account?.calendarToken)} />
+            </section>
+          </div>
         </section>
 
         {admin && (
-          <>
-            <section className="panel">
+          <section className="settings-group" aria-labelledby="institution-settings-heading">
+            <div className="settings-group-head">
+              <div><h2 id="institution-settings-heading">Institution policy</h2><p>Rules shared across every cohort and course.</p></div>
+            </div>
+            <div className="settings-grid settings-grid-admin">
+            <section className="panel settings-card settings-card-wide settings-card-institution">
               <div className="panel-head"><h2>Institution</h2></div>
               <ApiForm action="/api/institution" method="PATCH" submitLabel="Save" success="Settings saved">
                 <label className="field"><span>Name<b className="req" aria-hidden="true">*</b></span><input name="name" minLength={2} maxLength={120} required defaultValue={settings.name} /></label>
               </ApiForm>
             </section>
-            <section className="panel">
+            <section className="panel settings-card">
               <div className="panel-head"><h2>Attendance</h2></div>
               <ApiForm action="/api/institution" method="PATCH" submitLabel="Save attendance rules" success="Attendance rules saved">
                 {num("attendanceTokenSeconds", "QR code lifetime, in seconds", settings.attendanceTokenSeconds, 5, 120, "Shorter is harder to share")}
@@ -63,10 +74,18 @@ export default async function SettingsPage() {
                 </div>
               </ApiForm>
             </section>
-            <section className="panel">
+            <section className="panel settings-card">
+              <div className="panel-head"><h2>Reminders</h2></div>
+              <ApiForm action="/api/institution" method="PATCH" submitLabel="Save reminders" success="Reminders saved">
+                {num("reminderHours", "Remind students before a deadline, hours", settings.reminderHours, 1, 168)}
+                {num("staleReviewDays", "Nudge instructors when a submission has waited, days", settings.staleReviewDays, 1, 30)}
+                <p className="metric-note" style={{ margin: 0 }}>Everyone is also reminded an hour before each session.</p>
+              </ApiForm>
+            </section>
+            <section className="panel settings-card">
               <div className="panel-head"><h2>Points and late work</h2></div>
               <ApiForm action="/api/institution" method="PATCH" submitLabel="Save scoring" success="Scoring saved">
-                <div className="form-row" style={{ gridTemplateColumns: "1fr 1fr 1fr" }}>
+                <div className="form-row form-row-three">
                   {num("points.easy", "Easy", settings.points.easy, 0, 1000)}
                   {num("points.medium", "Medium", settings.points.medium, 0, 1000)}
                   {num("points.hard", "Hard", settings.points.hard, 0, 1000)}
@@ -78,7 +97,7 @@ export default async function SettingsPage() {
                 </div>
               </ApiForm>
             </section>
-            <section className="panel">
+            <section className="panel settings-card">
               <div className="panel-head"><h2>Evaluation rubric</h2></div>
               <ApiForm action="/api/institution" method="PATCH" submitLabel="Save rubric" success="Rubric saved">
                 <label className="field"><span>Criteria<b className="req" aria-hidden="true">*</b></span><span className="optional">one per line, written as “Label: maximum score”</span>
@@ -87,15 +106,8 @@ export default async function SettingsPage() {
                 <p className="metric-note" style={{ margin: 0 }}>The final mark is the total scaled to 100. Past evaluations keep the rubric they were given with.</p>
               </ApiForm>
             </section>
-            <section className="panel">
-              <div className="panel-head"><h2>Reminders</h2></div>
-              <ApiForm action="/api/institution" method="PATCH" submitLabel="Save reminders" success="Reminders saved">
-                {num("reminderHours", "Remind students before a deadline, hours", settings.reminderHours, 1, 168)}
-                {num("staleReviewDays", "Nudge instructors when a submission has waited, days", settings.staleReviewDays, 1, 30)}
-                <p className="metric-note" style={{ margin: 0 }}>Everyone is also reminded an hour before each session.</p>
-              </ApiForm>
-            </section>
-          </>
+            </div>
+          </section>
         )}
       </div>
     </>

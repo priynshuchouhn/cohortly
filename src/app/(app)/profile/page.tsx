@@ -79,6 +79,7 @@ export default async function ProfilePage() {
               <Link className="button secondary small" href="/change-password"><KeyRound aria-hidden="true" />Change password</Link>
               <Link className="button secondary small" href="/settings"><Settings aria-hidden="true" />Notification settings</Link>
             </div>
+            <p className="metric-note" style={{ margin: "12px 0 0" }}><Link className="link" href="/policies">Privacy and policies</Link></p>
           </section>
           {level && progress && (
             <section className="panel">

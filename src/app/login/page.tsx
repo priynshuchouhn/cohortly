@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Logo } from "@/components/logo";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
@@ -20,7 +21,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
   return (
     <main className="login-page">
       <section className="login-art">
-        <div className="brand"><Logo inverse />Cohortly</div>
+        <Link className="brand" href="/"><Logo inverse />Cohortly</Link>
         <div>
           <h1>Every learner, moving with the cohort.</h1>
           <p>Plan DSA sessions, verify real progress, run attendance, and spot who needs support—without stitching together five different tools.</p>
@@ -40,6 +41,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
               <a className="button secondary google" href="/api/auth/google">Continue with Google</a>
             </>
           )}
+          <p className="login-legal">By signing in you agree to the <Link className="link" href="/policies/terms">terms of use</Link> and <Link className="link" href="/policies/privacy">privacy policy</Link>.</p>
           {demo && (
             <div className="demo-box">
               <strong>Seeded demo</strong><br />Admin: admin@cohortly.dev<br />Instructor: instructor@cohortly.dev<br />Student: student@cohortly.dev<br />Password: Cohortly@123
