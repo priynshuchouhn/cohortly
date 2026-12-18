@@ -1325,6 +1325,98 @@ describe("learning progress", () => {
   });
 });
 
+describe("messages, office hours and search", () => {
+  const settle = async () => {
+    const { User, Cohort } = await import("@/lib/models");
+    await User.updateMany({ _id: { $in: [w.ids.sam, w.ids.lee] } }, { cohortId: w.alpha._id, status: "ACTIVE" });
+    await User.updateOne({ _id: w.ids.bea }, { cohortId: w.beta._id, status: "ACTIVE" });
+    await Cohort.updateOne({ _id: w.alpha._id }, { instructorIds: [w.ids.teacher] });
+    await Cohort.updateOne({ _id: w.beta._id }, { instructorIds: [w.ids.betaTeacher] });
+  };
+
+  it("keeps a conversation between one student and their own instructor", async () => {
+    await settle();
+    const { GET, POST } = await import("@/app/api/messages/route");
+    const one = (await import("@/app/api/messages/[id]/route")).GET;
+    // A student may write to their instructor, not to another cohort's instructor or a classmate.
+    expect((await call(POST, { as: w.tokens.sam, body: { to: w.ids.teacher, body: "I am stuck on recursion" } })).status).toBe(201);
+    expect((await call(POST, { as: w.tokens.sam, body: { to: w.ids.betaTeacher, body: "Hello" } })).status).toBe(403);
+    expect((await call(POST, { as: w.tokens.sam, body: { to: w.ids.lee, body: "Hello" } })).status).toBe(403);
+    expect((await call(POST, { as: w.tokens.teacher, body: { to: w.ids.bea, body: "Hello" } })).status).toBe(403);
+    expect((await call(POST, { as: w.tokens.sam, body: { to: w.ids.teacher, body: "   " } })).status).toBe(400);
+    // The instructor sees it as unread, reads it, and replies.
+    const inbox = (await call(GET, { as: w.tokens.teacher })).data;
+    expect(inbox).toHaveLength(1);
+    expect(inbox[0]).toMatchObject({ id: w.ids.sam, unread: 1, last: "I am stuck on recursion", lastMine: false });
+    const opened = (await call(one, { as: w.tokens.teacher, id: w.ids.sam })).data;
+    expect(opened.notes.map((n: { body: string; mine: boolean }) => [n.body, n.mine])).toEqual([["I am stuck on recursion", false]]);
+    expect((await call(GET, { as: w.tokens.teacher })).data[0].unread).toBe(0);
+    expect((await call(POST, { as: w.tokens.teacher, body: { to: w.ids.sam, body: "Draw the call tree first" } })).status).toBe(201);
+    expect((await call(GET, { as: w.tokens.sam })).data[0]).toMatchObject({ id: w.ids.teacher, unread: 1, lastMine: false });
+    // Nobody else can open it: not a classmate, not the other cohort's instructor.
+    expect((await call(one, { as: w.tokens.lee, id: w.ids.sam })).status).toBe(403);
+    expect((await call(one, { as: w.tokens.betaTeacher, id: w.ids.sam })).status).toBe(403);
+    expect((await call(GET, { as: w.tokens.lee })).data).toHaveLength(0);
+    // The student was told once, not once per message.
+    const { Notification } = await import("@/lib/models");
+    await call(POST, { as: w.tokens.teacher, body: { to: w.ids.sam, body: "Then write the base case" } });
+    expect(await Notification.countDocuments({ userId: w.ids.sam, type: "MESSAGE" })).toBe(1);
+  });
+
+  it("lets a student book one free slot, and only with their own instructor", async () => {
+    await settle();
+    const { GET, POST } = await import("@/app/api/office-hours/route");
+    const slot = await import("@/app/api/office-hours/[id]/route");
+    const startsAt = new Date(Date.now() + 26 * 3_600_000).toISOString();
+    expect((await call(POST, { as: w.tokens.sam, body: { startsAt, minutes: 20, count: 2 } })).status).toBe(403);
+    expect((await call(POST, { as: w.tokens.teacher, body: { startsAt: new Date(Date.now() - 3_600_000).toISOString(), minutes: 20, count: 1 } })).status).toBe(400);
+    expect((await call(POST, { as: w.tokens.teacher, body: { startsAt, minutes: 20, count: 2, location: "Room 4" } })).status).toBe(201);
+    // Overlapping what is already open is refused.
+    expect((await call(POST, { as: w.tokens.teacher, body: { startsAt: new Date(Date.parse(startsAt) + 10 * 60_000).toISOString(), minutes: 20, count: 1 } })).status).toBe(409);
+    const free = (await call(GET, { as: w.tokens.sam })).data;
+    expect(free).toHaveLength(2);
+    expect((await call(GET, { as: w.tokens.bea })).data).toHaveLength(0);
+    expect((await call(slot.POST, { as: w.tokens.bea, id: free[0].id, body: {} })).status).toBe(403);
+    expect((await call(slot.POST, { as: w.tokens.sam, id: free[0].id, body: { topic: "Recursion" } })).status).toBe(200);
+    // Taken slots cannot be taken again, and one student holds one slot per instructor.
+    expect((await call(slot.POST, { as: w.tokens.lee, id: free[0].id, body: {} })).status).toBe(409);
+    expect((await call(slot.POST, { as: w.tokens.sam, id: free[1].id, body: {} })).status).toBe(409);
+    // Lee no longer sees the taken slot; the instructor sees who booked and why.
+    expect((await call(GET, { as: w.tokens.lee })).data.map((s: { id: string }) => s.id)).toEqual([free[1].id]);
+    expect((await call(GET, { as: w.tokens.teacher })).data.find((s: { id: string }) => s.id === free[0].id)).toMatchObject({ student: "Sam Student", topic: "Recursion" });
+    // Only the student who booked can give it back; then it is free again.
+    expect((await call(slot.DELETE, { as: w.tokens.lee, id: free[0].id, method: "DELETE" })).status).toBe(403);
+    expect((await call(slot.DELETE, { as: w.tokens.sam, id: free[0].id, method: "DELETE" })).status).toBe(200);
+    expect((await call(GET, { as: w.tokens.lee })).data).toHaveLength(2);
+    // Another instructor cannot remove it; its owner can.
+    expect((await call(slot.DELETE, { as: w.tokens.betaTeacher, id: free[0].id, method: "DELETE" })).status).toBe(403);
+    expect((await call(slot.DELETE, { as: w.tokens.teacher, id: free[0].id, method: "DELETE" })).status).toBe(200);
+    expect((await call(GET, { as: w.tokens.teacher })).data).toHaveLength(1);
+  });
+
+  it("searches only what the person is allowed to see", async () => {
+    await settle();
+    const { GET } = await import("@/app/api/search/route");
+    const find = async (token: string, q: string) => (await call(GET, { as: token, query: { q } })).data as { label: string; hits: { title: string }[] }[];
+    const titles = (groups: { hits: { title: string }[] }[]) => groups.flatMap(g => g.hits.map(h => h.title));
+    expect(await find(w.tokens.sam, "a")).toEqual([]);
+    // A student finds their own cohort's work, never another cohort's.
+    expect(titles(await find(w.tokens.sam, "array"))).toContain("Array basics");
+    expect(titles(await find(w.tokens.sam, "beta"))).not.toContain("Beta work");
+    expect(titles(await find(w.tokens.sam, "beta"))).not.toContain("Beta class");
+    expect(titles(await find(w.tokens.bea, "beta"))).toEqual(expect.arrayContaining(["Beta work", "Beta class"]));
+    // People are for staff only, and an instructor finds only their own students.
+    expect((await find(w.tokens.sam, "student")).some(g => g.label === "People")).toBe(false);
+    const forTeacher = titles((await find(w.tokens.teacher, "student")).filter(g => g.label === "People"));
+    expect(forTeacher).toContain("Sam Student");
+    expect(forTeacher).not.toContain("Bea Student");
+    expect(titles((await find(w.tokens.admin, "student")).filter(g => g.label === "People"))).toContain("Bea Student");
+    // Another institution's admin finds nothing here, and odd characters are taken literally.
+    expect(await find(w.tokens.outsider, "array")).toEqual([]);
+    expect((await call(GET, { as: w.tokens.sam, query: { q: ".*(" } })).status).toBe(200);
+  });
+});
+
 describe("email reminders choice", () => {
   it("emails cohort-wide notices only to people who said yes, and personal ones regardless", async () => {
     const { outbox } = await import("@/lib/mail");

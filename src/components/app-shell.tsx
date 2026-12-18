@@ -1,11 +1,11 @@
 import { Logo } from "./logo";
 import Link from "next/link";
-import { Bell } from "lucide-react";
+import { Bell, Search } from "lucide-react";
 import { UserMenu } from "./user-menu";
 import type { SessionUser } from "@/lib/auth";
 import { MobileNav, NavLinks } from "./nav-links";
 
-type Counts = { unread: number; review: number };
+type Counts = { unread: number; review: number; messages: number };
 
 export function AppShell({ user, counts, children }: { user: SessionUser; counts: Counts; children: React.ReactNode }) {
   return (
@@ -18,6 +18,7 @@ export function AppShell({ user, counts, children }: { user: SessionUser; counts
       <header className="mobile-top">
         <Link href="/dashboard" className="brand"><Logo />Cohortly</Link>
         <div className="mobile-top-actions">
+        <Link href="/search" className="inbox" aria-label="Search"><Search size={22} /></Link>
         <Link href="/notifications" className="inbox" aria-label={counts.unread ? `Inbox, ${counts.unread} unread` : "Inbox"}>
           <Bell size={22} />{counts.unread > 0 && <span className="badge" aria-hidden="true">{counts.unread > 99 ? "99+" : counts.unread}</span>}
         </Link>
@@ -25,6 +26,10 @@ export function AppShell({ user, counts, children }: { user: SessionUser; counts
         </div>
       </header>
       <header className="app-top">
+        <form action="/search" className="top-search" role="search">
+          <Search size={16} aria-hidden="true" />
+          <input name="q" type="search" placeholder="Search" aria-label="Search" minLength={2} maxLength={80} />
+        </form>
         <Link href="/notifications" className="inbox" aria-label={counts.unread ? `Inbox, ${counts.unread} unread` : "Inbox"} title="Inbox">
           <Bell size={20} />{counts.unread > 0 && <span className="badge" aria-hidden="true">{counts.unread > 99 ? "99+" : counts.unread}</span>}
         </Link>

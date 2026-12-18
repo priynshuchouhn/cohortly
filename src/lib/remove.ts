@@ -1,5 +1,5 @@
 import { connectDb } from "./db";
-import {
+import { DirectMessage, OfficeSlot,
   Absence, Activity, Announcement, Assignment, Attendance, Cohort, CohortRequest, DailySolve, HintUse, LearnDone, Mistake, MockRound,
   Notification, PeerReview, Post, Pulse, Quiz, QuizAttempt, Revision, Session, Submission, Upload, User,
 } from "./models";
@@ -32,6 +32,8 @@ async function wipeStudent(institutionId: string, id: string) {
     Mistake.deleteMany({ institutionId, studentId: id }),
     Pulse.deleteMany({ institutionId, studentId: id }),
     LearnDone.deleteMany({ userId: id }),
+    DirectMessage.deleteMany({ institutionId, studentId: id }),
+    OfficeSlot.updateMany({ institutionId, studentId: id }, { $unset: { studentId: 1, topic: 1, bookedAt: 1 } }),
     CohortRequest.deleteMany({ userId: id }),
     Activity.deleteMany({ institutionId, userId: id }),
     Notification.deleteMany({ userId: id }),
@@ -46,6 +48,8 @@ async function wipeStudent(institutionId: string, id: string) {
 async function handOver(institutionId: string, id: string, to: string) {
   const cohorts: { _id: unknown; instructorIds?: unknown[] }[] = await Cohort.find({ institutionId, instructorIds: id }).select("instructorIds").lean();
   // A session goes to a co-instructor of its cohort when there is one, otherwise to the admin.
+  // Private conversations and office hours are personal to the instructor, so they go with the account.
+  await Promise.all([DirectMessage.deleteMany({ institutionId, staffId: id }), OfficeSlot.deleteMany({ institutionId, instructorId: id })]);
   for (const c of cohorts) {
     const other = (c.instructorIds ?? []).map(String).find(x => x !== id);
     await Session.updateMany({ institutionId, cohortId: c._id, instructorId: id }, { instructorId: other ?? to });

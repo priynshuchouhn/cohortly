@@ -259,3 +259,12 @@ export const registerSchema = z.object({
 export const joinSchema = z.object({ code: z.string().trim().min(4, "Enter the join code from your instructor").max(20) });
 export const joinDecisionSchema = z.object({ ids: z.array(objectId).min(1, "Pick at least one request").max(300), action: z.enum(["APPROVE", "DECLINE"]) });
 export const joinCodeSchema = z.object({ action: z.enum(["ROTATE", "OPEN", "CLOSE"]) });
+
+export const messageSchema = z.object({ to: objectId, body: z.string().trim().min(1, "Write a message").max(4000) });
+export const officeSlotsSchema = z.object({
+  startsAt: z.coerce.date(),
+  minutes: z.coerce.number().int().min(10).max(120),
+  count: z.coerce.number().int().min(1).max(12).default(1),
+  location: z.string().trim().max(300).optional(),
+});
+export const officeBookSchema = z.object({ topic: z.string().trim().max(300).optional() });

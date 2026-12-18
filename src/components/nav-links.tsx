@@ -4,12 +4,12 @@ import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Bell, BookOpen, CalendarDays, ChartNoAxesCombined, CircleHelp, ClipboardCheck, Handshake, Home, KeyRound, ListChecks, LogOut, Menu, MessageCircleQuestion, NotebookPen, RotateCcw, QrCode, TrendingUp, Trophy, Users, School, Presentation } from "lucide-react";
+  Bell, BookOpen, CalendarClock, MessagesSquare, CalendarDays, ChartNoAxesCombined, CircleHelp, ClipboardCheck, Handshake, Home, KeyRound, ListChecks, LogOut, Menu, MessageCircleQuestion, NotebookPen, RotateCcw, QrCode, TrendingUp, Trophy, Users, School, Presentation } from "lucide-react";
 import type { Role } from "@/lib/models";
 
-type Item = { href: string; label: string; icon: typeof Bell; also?: string[]; count?: "unread" | "review" };
+type Item = { href: string; label: string; icon: typeof Bell; also?: string[]; count?: "unread" | "review" | "messages" };
 type Group = { title?: string; items: Item[] };
-type Counts = { unread: number; review: number };
+type Counts = { unread: number; review: number; messages: number };
 
 /** Each role gets its own menu, in the order they use it, with words that match what they do. */
 function menu(role: Role): Group[] {
@@ -29,6 +29,8 @@ function menu(role: Role): Group[] {
         { href: "/calendar", label: "Sessions", icon: CalendarDays, also: ["/sessions"] },
         { href: "/attend", label: "Check in", icon: QrCode },
         { href: "/doubts", label: "Doubts", icon: MessageCircleQuestion },
+        { href: "/messages", label: "Messages", icon: MessagesSquare, count: "messages" },
+        { href: "/office-hours", label: "Office hours", icon: CalendarClock },
         { href: "/mocks", label: "Mock interviews", icon: Handshake },
         { href: "/leaderboard", label: "Leaderboard", icon: Trophy },
       ] },
@@ -42,6 +44,8 @@ function menu(role: Role): Group[] {
       { href: "/submissions", label: "Review queue", icon: ClipboardCheck, count: "review" },
       { href: "/quizzes", label: "Quizzes", icon: CircleHelp },
       { href: "/doubts", label: "Doubts", icon: MessageCircleQuestion },
+      { href: "/messages", label: "Messages", icon: MessagesSquare, count: "messages" },
+      { href: "/office-hours", label: "Office hours", icon: CalendarClock },
       { href: "/mocks", label: "Mock interviews", icon: Handshake },
       { href: "/curriculum", label: "Curriculum", icon: BookOpen },
     ] },

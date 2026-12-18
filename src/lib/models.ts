@@ -145,3 +145,13 @@ export const Practice = models.Practice || model("Practice", PracticeSchema);
 export const DailySolve = models.DailySolve || model("DailySolve", DailySolveSchema);
 export type Role = "ADMIN" | "INSTRUCTOR" | "STUDENT";
 export type Id = Types.ObjectId;
+
+// A private note between one student and one member of staff. A conversation is the pair, not a document of its own.
+const DirectMessageSchema = new Schema({ institutionId: oid("Institution"), studentId: oid("User"), staffId: oid("User"), fromId: oid("User"), body: { type: String, required: true }, readAt: Date }, opts);
+DirectMessageSchema.index({ studentId: 1, staffId: 1, createdAt: 1 });
+export const DirectMessage = models.DirectMessage || model("DirectMessage", DirectMessageSchema);
+
+// One bookable one-to-one slot. Free while studentId is unset.
+const OfficeSlotSchema = new Schema({ institutionId: oid("Institution"), instructorId: oid("User"), startsAt: { type: Date, required: true, index: true }, minutes: { type: Number, required: true }, location: String, studentId: { type: Schema.Types.ObjectId, ref: "User" }, topic: String, bookedAt: Date }, opts);
+OfficeSlotSchema.index({ instructorId: 1, startsAt: 1 }, { unique: true });
+export const OfficeSlot = models.OfficeSlot || model("OfficeSlot", OfficeSlotSchema);
