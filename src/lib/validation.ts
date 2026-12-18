@@ -31,7 +31,7 @@ export const courseSchema = z.object({
 });
 
 export const cohortSchema = z
-  .object({ courseId: objectId.optional(), name: z.string().trim().min(2), code: z.string().trim().min(2).max(12), startDate: z.coerce.date(), endDate: z.coerce.date(), instructorIds: z.array(objectId).max(20).optional() })
+  .object({ courseId: objectId.optional(), name: z.string().trim().min(2), code: z.string().trim().min(2).max(12).transform(v => v.toUpperCase()).optional(), startDate: z.coerce.date(), endDate: z.coerce.date(), instructorIds: z.array(objectId).max(20).optional() })
   .refine(x => x.endDate > x.startDate, { message: "End date must follow start date", path: ["endDate"] });
 
 export const sessionSchema = z
@@ -159,7 +159,7 @@ export const personPatchSchema = z.object({
 export const cohortPatchSchema = z.object({
   courseId: objectId.optional(),
   name: z.string().trim().min(2).optional(),
-  code: z.string().trim().min(2).max(12).optional(),
+  code: z.string().trim().min(2).max(12).transform(v => v.toUpperCase()).optional(),
   startDate: z.coerce.date().optional(),
   endDate: z.coerce.date().optional(),
   status: z.enum(["ACTIVE", "UPCOMING", "COMPLETED"]).optional(),

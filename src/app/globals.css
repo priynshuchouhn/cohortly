@@ -878,3 +878,7 @@ a.pill { text-decoration: none; }
 .reveal-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .reveal-row code { flex: 1; min-width: 0; }
 .reveal-row .button { flex: none; min-width: 92px; justify-content: center; }
+
+.input-with-button { display: flex; gap: 8px; }
+.input-with-button input { flex: 1; min-width: 0; }
+.input-with-button .button { flex: none; white-space: nowrap; }

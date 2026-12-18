@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { shortCodeFrom } from "./short-code";
 import type { z } from "zod";
 import { connectDb } from "./db";
 import { Cohort, CohortRequest, Institution, User } from "./models";
@@ -28,13 +29,17 @@ export async function createCohort(user: SessionUser, input: z.infer<typeof coho
     const valid = await User.countDocuments({ _id: { $in: instructorIds }, institutionId: user.institutionId, role: "INSTRUCTOR" });
     if (valid !== instructorIds.length) throw new HttpError(400, "Every instructor must belong to your institution");
   }
-  try {
-    const cohort = await Cohort.create({ name: input.name, code: input.code, startDate: input.startDate, endDate: input.endDate, courseId: course._id, institutionId: user.institutionId, instructorIds, joinCode: newJoinCode() });
-    await audit(user, { action: "cohort.create", targetType: "Cohort", targetId: cohort._id, summary: `Created cohort "${input.name}"` });
-    return cohort;
-  } catch (error) {
-    if (duplicate(error)) throw new HttpError(409, "Another cohort already uses that short code");
-    throw error;
+  // Without a short code (bulk or API use), one is made from the name; a clash just draws another.
+  for (let attempt = 0; ; attempt++) {
+    const code = input.code || shortCodeFrom(input.name);
+    try {
+      const cohort = await Cohort.create({ name: input.name, code, startDate: input.startDate, endDate: input.endDate, courseId: course._id, institutionId: user.institutionId, instructorIds, joinCode: newJoinCode() });
+      await audit(user, { action: "cohort.create", targetType: "Cohort", targetId: cohort._id, summary: `Created cohort "${input.name}"` });
+      return cohort;
+    } catch (error) {
+      if (!duplicate(error)) throw error;
+      if (input.code || attempt >= 4) throw new HttpError(409, "Another cohort already uses that short code");
+    }
   }
 }
 

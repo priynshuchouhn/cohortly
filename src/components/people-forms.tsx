@@ -1,4 +1,5 @@
 import { Modal } from "@/components/modal";
+import { NameAndShortCode, ShortCodeInput } from "@/components/short-code-field";
 import { ApiForm } from "@/components/api-form";
 
 type Option = { _id: unknown; name?: string };
@@ -23,8 +24,7 @@ export function NewCohort({ courses, instructors, admin }: { courses: Option[]; 
   return (
     <Modal label="New cohort" title="New cohort">
       <ApiForm action="/api/cohorts" submitLabel="Create cohort" success="Cohort created">
-        <label className="field"><span>Name<Req /></span><input name="name" minLength={2} required placeholder="DSA Autumn 2027" /></label>
-        <label className="field"><span>Short code<Req /></span><input name="code" minLength={2} maxLength={12} required placeholder="DSA27B" /></label>
+        <NameAndShortCode />
         <label className="field">Course<select name="courseId" defaultValue={String(courses[0]?._id)}>{courses.map(k => <option key={String(k._id)} value={String(k._id)}>{k.name}</option>)}</select></label>
         <div className="form-row">
           <label className="field"><span>Starts<Req /></span><input name="startDate" type="date" required /></label>
@@ -43,7 +43,7 @@ export function EditCohort({ cohort: c, courses, instructors, admin, link }: { c
         <label className="field"><span>Name<Req /></span><input name="name" minLength={2} required defaultValue={c.name} /></label>
         <label className="field">Course<select name="courseId" defaultValue={String(c.courseId ?? courses[0]?._id)}>{courses.map(k => <option key={String(k._id)} value={String(k._id)}>{k.name}</option>)}</select></label>
         <div className="form-row">
-          <label className="field"><span>Short code<Req /></span><input name="code" minLength={2} maxLength={12} required defaultValue={c.code} /></label>
+          <label className="field"><span>Short code<Req /></span><ShortCodeInput initial={c.code} /></label>
           <label className="field">Status
             <select name="status" defaultValue={c.status}><option value="UPCOMING">Upcoming</option><option value="ACTIVE">Active</option><option value="COMPLETED">Completed</option></select>
           </label>
