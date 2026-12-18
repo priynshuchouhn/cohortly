@@ -1,8 +1,7 @@
 import { connectDb } from "./db";
 import { DirectMessage, OfficeSlot,
   Absence, Activity, Announcement, Assignment, Attendance, Cohort, CohortRequest, DailySolve, HintUse, LearnDone, Mistake, MockRound,
-  Notification, PeerReview, Post, Pulse, Quiz, QuizAttempt, Revision, Session, Submission, Upload, User,
-} from "./models";
+  Notification, PeerReview, Post, Pulse, Quiz, QuizAttempt, Revision, Session, Submission, Upload, User, SessionFeedback, SheetDone, StudyFocus, StudyTask } from "./models";
 import type { SessionUser } from "./auth";
 import { HttpError, forbidden, notFound } from "./http";
 import { audit } from "./audit";
@@ -24,6 +23,10 @@ async function wipeStudent(institutionId: string, id: string) {
     PeerReview.deleteMany({ institutionId, $or: [{ submissionId: { $in: submissions } }, { reviewerId: id }] }),
     Submission.deleteMany({ _id: { $in: submissions } }),
     Attendance.deleteMany({ studentId: id }),
+    SessionFeedback.deleteMany({ studentId: id }),
+    SheetDone.deleteMany({ userId: id }),
+    StudyTask.deleteMany({ userId: id }),
+    StudyFocus.deleteMany({ userId: id }),
     Absence.deleteMany({ institutionId, studentId: id }),
     QuizAttempt.deleteMany({ institutionId, studentId: id }),
     DailySolve.deleteMany({ institutionId, studentId: id }),
@@ -109,6 +112,7 @@ export async function deleteCohort(admin: SessionUser, id: string) {
   const [sessions, assignments, quizzes, contents] = await Promise.all([Session.find(scope).distinct("_id"), Assignment.find(scope).distinct("_id"), Quiz.find(scope).distinct("_id"), cohortContents(admin.institutionId, id)]);
   await Promise.all([
     Attendance.deleteMany({ sessionId: { $in: sessions } }),
+    SessionFeedback.deleteMany({ sessionId: { $in: sessions } }),
     Absence.deleteMany(scope),
     PeerReview.deleteMany(scope),
     Submission.deleteMany(scope),

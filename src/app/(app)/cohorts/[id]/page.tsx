@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { format } from "date-fns";
 import { PageHeader } from "@/components/page-header";
 import { ActionButton } from "@/components/action-button";
+import { CohortSwitches } from "@/components/cohort-switches";
 import { JoinRequests } from "@/components/join-requests";
 import { EditCohort, type CohortRow, type PersonRow } from "@/components/people-forms";
 import { currentUser } from "@/lib/auth";
@@ -29,6 +30,7 @@ export default async function CohortDetail({ params }: { params: Promise<{ id: s
   if (mine && !mine.includes(id)) notFound();
   const cohort = await Cohort.findOne({ _id: id, institutionId: me.institutionId }).populate("instructorIds", "name email").lean() as (Omit<CohortRow, "instructorIds"> & { instructorIds?: { _id: unknown; name?: string; email?: string }[] }) | null;
   if (!cohort) notFound();
+  const flags = cohort as { messagesOff?: boolean; officeHoursOff?: boolean };
   const [courses, instructors, students, contents, requests] = await Promise.all([
     listCourses(me.institutionId),
     admin ? User.find({ institutionId: me.institutionId, role: "INSTRUCTOR" }).select("name").sort({ name: 1 }).lean() : [],
@@ -89,6 +91,10 @@ export default async function CohortDetail({ params }: { params: Promise<{ id: s
             ) : <p className="prose" style={{ marginTop: 0 }}>No instructor yet.{admin ? " Use Edit to add one." : ""}</p>}
           </section>
         </div>
+        <section className="panel" aria-labelledby="cohort-switches">
+          <div className="panel-head"><h2 id="cohort-switches">What students can use</h2></div>
+          <CohortSwitches cohortId={id} messagesOff={Boolean(flags?.messagesOff)} officeHoursOff={Boolean(flags?.officeHoursOff)} />
+        </section>
         {waiting.length > 0 && <div id="requests"><JoinRequests requests={waiting} /></div>}
         <section>
           <h2 className="section-title">Students</h2>

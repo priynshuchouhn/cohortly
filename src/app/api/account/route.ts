@@ -17,12 +17,16 @@ const schema = z.object({
   bio: text(300), phone: text(20).refine(v => !v || /^[+\d][\d\s-]{6,}$/.test(v), "Enter a valid phone number"),
   leetcodeUsername: text(40).refine(v => !v || /^[\w-]+$/.test(v), "Only the username, not the full link"),
   github: link("github\\.com"), linkedin: link("linkedin\\.com"),
+  // Any video service (Meet, Zoom, Teams), as long as it is a secure link.
+  meetLink: z.string().trim().max(300).nullable().optional().refine(v => !v || /^https:\/\/[^\s/]+\.[^\s/]+(\/\S*)?$/i.test(v), "Paste the full link, starting with https://"),
 });
 
 /** A person's own preferences and profile. Email, role and cohort are managed by staff. */
 export const PATCH = route(async req => {
   const user = await requireUser(req);
   const input = schema.parse(await req.json());
+  // Only people who run office hours have a meeting room.
+  if (user.role === "STUDENT") delete input.meetLink;
   await connectDb();
   const set = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined).map(([k, v]) => [k, v ?? ""]));
   await User.updateOne({ _id: user.id }, set);

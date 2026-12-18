@@ -14,6 +14,8 @@ import { listThreads } from "@/lib/engage";
 import { getSettings } from "@/lib/settings";
 import { attendanceState, sessionScope } from "@/lib/services";
 import { objectId } from "@/lib/validation";
+import { SessionFeedbackCard } from "@/components/session-feedback";
+import { ANSWERS, didNotLand, myFeedback, sessionFeedback } from "@/lib/session-feedback";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +40,11 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
   const [modules, mine] = await Promise.all([
     manage ? Module.find({ institutionId: me.institutionId }).select("name").sort({ order: 1 }).lean() : [],
     student ? Attendance.findOne({ sessionId: id, studentId: me.id }).lean() : null,
+  ]);
+  const finished = session.status !== "CANCELLED" && (session.status === "COMPLETED" || new Date(session.endsAt) <= new Date());
+  const [myAnswer, landed] = await Promise.all([
+    student && finished ? myFeedback(me, session, mine?.status) : null,
+    !student && finished ? sessionFeedback(id) : null,
   ]);
   const resources: Resource[] = (session.resources ?? []).filter((r: Resource) => !student || r.published !== false);
   const state = attendanceState(session, undefined, settings);
@@ -107,6 +114,27 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
           </section>
         </div>
         <div className="stack">
+          {myAnswer?.open && <SessionFeedbackCard sessionId={id} title="this class" rating={myAnswer.rating} note={myAnswer.note} />}
+          {landed && (
+            <section className="panel" aria-labelledby="landed">
+              <div className="panel-head"><h2 id="landed">How it landed</h2>{didNotLand(landed.totals) ? <span className="pill amber">Did not land</span> : <span className="metric-note">{landed.totals.total} of {Math.max(landed.attended, landed.totals.total)} answered</span>}</div>
+              {landed.totals.total === 0
+                ? <p className="metric-note" style={{ margin: 0 }}>No answers yet. Students who attended are asked on their home page for three days after the class.</p>
+                : (
+                  <>
+                    <ul className="bar-list">
+                      {ANSWERS.map(a => {
+                        const n = landed.totals[a.rating === 3 ? "clear" : a.rating === 2 ? "partly" : "lost"];
+                        return <li key={a.rating}><span>{a.staff}</span><span className="track" role="img" aria-label={`${n} of ${landed.totals.total}`}><i style={{ width: `${(n / landed.totals.total) * 100}%` }} /></span><b>{n}</b></li>;
+                      })}
+                    </ul>
+                    {didNotLand(landed.totals) && <p className="metric-note" style={{ margin: "10px 0 0" }}>{landed.totals.lost} of {landed.totals.total} who answered could not follow. {landed.totals.total} of {Math.max(landed.attended, landed.totals.total)} answered.</p>}
+                    {landed.notes.length > 0 && <ul className="feedback-notes">{landed.notes.map(n => <li key={n.id}><span className={`pill ${n.rating === 3 ? "" : n.rating === 2 ? "blue" : "amber"}`}>{ANSWERS.find(a => a.rating === n.rating)?.staff}</span><span>{n.note}</span></li>)}</ul>}
+                    <p className="metric-note" style={{ margin: "10px 0 0" }}>Answers are anonymous.</p>
+                  </>
+                )}
+            </section>
+          )}
           {student && (upcoming || request) && (
             <section className="panel">
               <div className="panel-head"><h2>Can&apos;t make it?</h2>{request && <span className={`pill ${request.status === "APPROVED" ? "" : request.status === "DECLINED" ? "amber" : "blue"}`}>{request.status === "PENDING" ? "waiting for a decision" : request.status.toLowerCase()}</span>}</div>

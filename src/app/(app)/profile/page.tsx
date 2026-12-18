@@ -59,6 +59,7 @@ export default async function ProfilePage() {
               <label className="field">About you<span className="optional">one or two lines</span><textarea name="bio" rows={3} maxLength={300} defaultValue={account.bio ?? ""} data-empty="null" /></label>
               <label className="field">Phone<input name="phone" type="tel" maxLength={20} defaultValue={account.phone ?? ""} autoComplete="tel" data-empty="null" /></label>
               {account.role === "STUDENT" && <label className="field">LeetCode username<input name="leetcodeUsername" maxLength={40} defaultValue={account.leetcodeUsername ?? ""} data-empty="null" /></label>}
+              {account.role !== "STUDENT" && <label className="field">Meeting link<span className="optional">Your Google Meet, Zoom or Teams room. Students who book office hours with you get a Join button that opens it.</span><input name="meetLink" type="url" maxLength={300} placeholder="https://meet.google.com/abc-defg-hij" defaultValue={account.meetLink ?? ""} data-empty="null" /></label>}
               <label className="field">GitHub link<input name="github" type="url" placeholder="https://github.com/username" defaultValue={account.github ?? ""} data-empty="null" /></label>
               <label className="field">LinkedIn link<input name="linkedin" type="url" placeholder="https://www.linkedin.com/in/username" defaultValue={account.linkedin ?? ""} data-empty="null" /></label>
             </ApiForm>
@@ -85,7 +86,7 @@ export default async function ProfilePage() {
             <section className="panel">
               <div className="panel-head"><h2>Progress</h2><Link className="link" href="/progress">See all</Link></div>
               <div className="level-card" style={{ boxShadow: "none", border: 0, padding: 0 }}>
-                <div className="level-badge"><span><small>Level</small>{level.number}</span></div>
+                <div className="level-badge"><span><span className="optional">Level</span>{level.number}</span></div>
                 <div className="level-body">
                   <strong>{level.name}</strong>
                   <div className="track" role="progressbar" aria-valuenow={Math.round(level.progress * 100)} aria-valuemin={0} aria-valuemax={100} aria-label="Progress to the next level"><span style={{ width: `${Math.round(level.progress * 100)}%` }} /></div>

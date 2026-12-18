@@ -8,7 +8,7 @@ const UserSchema = new Schema({
   passwordHash: { type: String, required: true, select: false }, role: { type: String, enum: ["ADMIN", "INSTRUCTOR", "STUDENT"], required: true, index: true },
   status: { type: String, enum: ["ACTIVE", "INVITED", "INACTIVE"], default: "ACTIVE" }, institutionId: oid("Institution"), cohortId: { type: Schema.Types.ObjectId, ref: "Cohort" },
   leetcodeUsername: String, enrollmentDate: Date, avatar: String,
-  bio: String, phone: String, github: String, linkedin: String,
+  bio: String, phone: String, github: String, linkedin: String, meetLink: String,
   mustChangePassword: { type: Boolean, default: false }, passwordChangedAt: Date,
   resetTokenHash: { type: String, index: true, sparse: true, select: false }, resetTokenExpires: Date,
   emailNotifications: { type: Boolean, default: true },
@@ -25,7 +25,7 @@ const InstitutionSchema = new Schema({ name: { type: String, required: true }, s
 // A subject the institution teaches. It owns a curriculum, a daily practice pool, and optionally its own rubric and level names.
 const CourseSchema = new Schema({ institutionId: oid("Institution"), name: { type: String, required: true, trim: true }, description: String, rubric: [{ key: String, label: String, max: Number }], levelNames: [String] }, opts);
 CourseSchema.index({ institutionId: 1, name: 1 }, { unique: true });
-const CohortSchema = new Schema({ name: { type: String, required: true }, code: { type: String, required: true }, institutionId: oid("Institution"), courseId: { type: Schema.Types.ObjectId, ref: "Course", index: true }, startDate: Date, endDate: Date, status: { type: String, enum: ["ACTIVE", "UPCOMING", "COMPLETED"], default: "ACTIVE" }, instructorIds: [{ type: Schema.Types.ObjectId, ref: "User" }],
+const CohortSchema = new Schema({ messagesOff: Boolean, officeHoursOff: Boolean, name: { type: String, required: true }, code: { type: String, required: true }, institutionId: oid("Institution"), courseId: { type: Schema.Types.ObjectId, ref: "Course", index: true }, startDate: Date, endDate: Date, status: { type: String, enum: ["ACTIVE", "UPCOMING", "COMPLETED"], default: "ACTIVE" }, instructorIds: [{ type: Schema.Types.ObjectId, ref: "User" }],
   // What a student types to ask to join. Random, unlike the short code, and can be replaced or switched off.
   joinCode: { type: String, unique: true, sparse: true }, joinOpen: { type: Boolean, default: true } }, opts);
 // One note, video or practice question a student ticked off as done. `item` is the same key the activity log uses.
@@ -140,6 +140,27 @@ export const Revision = models.Revision || model("Revision", RevisionSchema);
 export const Mistake = models.Mistake || model("Mistake", MistakeSchema);
 export const MockRound = models.MockRound || model("MockRound", MockRoundSchema);
 export const Pulse = models.Pulse || model("Pulse", PulseSchema);
+// One tap after a class: 3 = clear, 2 = partly, 1 = lost. One answer per student per session.
+const SessionFeedbackSchema = new Schema({ institutionId: oid("Institution"), cohortId: oid("Cohort"), sessionId: oid("Session"), studentId: oid("User"), rating: { type: Number, min: 1, max: 3, required: true }, note: String }, opts);
+SessionFeedbackSchema.index({ sessionId: 1, studentId: 1 }, { unique: true });
+export const SessionFeedback = models.SessionFeedback || model("SessionFeedback", SessionFeedbackSchema);
+// A curated list of problems ("Amazon arrays") that students tick through at their own pace.
+const SheetSchema = new Schema({ institutionId: oid("Institution"), title: { type: String, required: true }, tag: String, description: String, status: { type: String, enum: ["DRAFT", "PUBLISHED"], default: "PUBLISHED" }, createdBy: oid("User"), problems: [{ title: { type: String, required: true }, url: String, difficulty: { type: String, enum: ["EASY", "MEDIUM", "HARD"], default: "MEDIUM" } }] }, opts);
+SheetSchema.index({ institutionId: 1, createdAt: -1 });
+export const Sheet = models.Sheet || model("Sheet", SheetSchema);
+const SheetDoneSchema = new Schema({ institutionId: oid("Institution"), sheetId: oid("Sheet"), userId: oid("User"), problemId: { type: Schema.Types.ObjectId, required: true } }, opts);
+SheetDoneSchema.index({ userId: 1, sheetId: 1, problemId: 1 }, { unique: true });
+SheetDoneSchema.index({ sheetId: 1 });
+export const SheetDone = models.SheetDone || model("SheetDone", SheetDoneSchema);
+// A student's own study board: small tasks, or an assignment or module notes they picked to work on.
+const StudyTaskSchema = new Schema({ institutionId: oid("Institution"), userId: oid("User"), title: { type: String, required: true }, kind: { type: String, enum: ["TASK", "ASSIGNMENT", "NOTES"], default: "TASK" }, refId: Schema.Types.ObjectId, status: { type: String, enum: ["TODO", "DOING", "DONE"], default: "TODO" }, minutes: { type: Number, default: 0 }, doneAt: Date }, opts);
+StudyTaskSchema.index({ userId: 1, status: 1 });
+export const StudyTask = models.StudyTask || model("StudyTask", StudyTaskSchema);
+// Who is in a focus block right now. One row per student. A finished block waits here until its minutes are credited.
+const StudyFocusSchema = new Schema({ institutionId: oid("Institution"), userId: { ...oid("User"), unique: true }, taskId: { type: Schema.Types.ObjectId, ref: "StudyTask" }, kind: { type: String, enum: ["TASK", "ASSIGNMENT", "NOTES"], default: "TASK" }, minutes: Number, startedAt: Date, endsAt: Date }, opts);
+StudyFocusSchema.index({ startedAt: 1 }, { expireAfterSeconds: 30 * 86_400 });
+StudyFocusSchema.index({ institutionId: 1, endsAt: 1 });
+export const StudyFocus = models.StudyFocus || model("StudyFocus", StudyFocusSchema, "studyblocks");
 export const Course = models.Course || model("Course", CourseSchema);
 export const Practice = models.Practice || model("Practice", PracticeSchema);
 export const DailySolve = models.DailySolve || model("DailySolve", DailySolveSchema);
@@ -150,6 +171,11 @@ export type Id = Types.ObjectId;
 const DirectMessageSchema = new Schema({ institutionId: oid("Institution"), studentId: oid("User"), staffId: oid("User"), fromId: oid("User"), body: { type: String, required: true }, readAt: Date, deliveredAt: Date }, opts);
 DirectMessageSchema.index({ studentId: 1, staffId: 1, createdAt: 1 });
 export const DirectMessage = models.DirectMessage || model("DirectMessage", DirectMessageSchema);
+// "Is writing to you right now": one short-lived row per pair, which the database clears by itself.
+const TypingSchema = new Schema({ fromId: oid("User"), toId: oid("User"), at: { type: Date, required: true } });
+TypingSchema.index({ fromId: 1, toId: 1 }, { unique: true });
+TypingSchema.index({ at: 1 }, { expireAfterSeconds: 60 });
+export const Typing = models.Typing || model("Typing", TypingSchema);
 
 // One bookable one-to-one slot. Free while studentId is unset.
 const OfficeSlotSchema = new Schema({ institutionId: oid("Institution"), instructorId: oid("User"), startsAt: { type: Date, required: true, index: true }, minutes: { type: Number, required: true }, location: String, studentId: { type: Schema.Types.ObjectId, ref: "User" }, topic: String, bookedAt: Date }, opts);

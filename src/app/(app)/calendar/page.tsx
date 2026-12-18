@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { didNotLand, feedbackTotals, type FeedbackTotals } from "@/lib/session-feedback";
 import Link from "next/link";
 import { format } from "date-fns";
 import { PageHeader } from "@/components/page-header";
@@ -32,6 +33,7 @@ export default async function Calendar() {
 
   const settings = await getSettings(me.institutionId);
 
+  const landed = staff ? await feedbackTotals(sessions.map((x: { _id: unknown }) => x._id)) : new Map<string, FeedbackTotals>();
   return (
     <>
       <PageHeader
@@ -85,6 +87,7 @@ export default async function Calendar() {
                   <h3><Link className="row-link" href={`/sessions/${s._id}`}>{s.title}</Link></h3>
                   <p>{format(new Date(s.startsAt), "EEEE, h:mm a")}–{format(new Date(s.endsAt), "h:mm a")} · {s.location || "Online"}</p>
                   <p>{s.cohortId?.name} · {s.instructorId?.name}</p>
+                  {staff && landed.get(String(s._id)) && <p className="landed">{didNotLand(landed.get(String(s._id))) && <span className="pill amber">Did not land</span>}Feedback: {landed.get(String(s._id))!.clear} clear, {landed.get(String(s._id))!.partly} partly, {landed.get(String(s._id))!.lost} lost</p>}
                 </div>
                 {staff && mine && open ? (
                   <Link className="button" href={`/attendance/${s._id}`}>Take attendance</Link>

@@ -196,7 +196,7 @@ export async function updateCohort(admin: SessionUser, id: string, input: z.infe
     cohort.instructorIds = input.instructorIds;
   }
   if (input.courseId) cohort.courseId = (await requireCourse(admin.institutionId, input.courseId))._id;
-  for (const key of ["name", "code", "startDate", "endDate", "status"] as const) if (input[key] !== undefined) cohort.set(key, input[key]);
+  for (const key of ["name", "code", "startDate", "endDate", "status", "messagesOff", "officeHoursOff"] as const) if (input[key] !== undefined) cohort.set(key, input[key]);
   if (cohort.startDate && cohort.endDate && cohort.endDate <= cohort.startDate) throw new HttpError(400, "End date must follow start date");
   try { await cohort.save(); } catch (error) {
     if ((error as { code?: number }).code === 11000) throw new HttpError(409, "Another cohort already uses that short code");

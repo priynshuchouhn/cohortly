@@ -3,6 +3,7 @@ import { ChatFrame } from "@/components/chat-frame";
 import { PageHeader } from "@/components/page-header";
 import { currentUser } from "@/lib/auth";
 import { contacts, threads } from "@/lib/messages";
+import { switchesFor } from "@/lib/cohort-switches";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +11,14 @@ export default async function MessagesLayout({ children }: { children: React.Rea
   const me = await currentUser();
   if (!me) redirect("/login");
   const student = me.role === "STUDENT";
+  if (!(await switchesFor(me)).messages) {
+    return (
+      <>
+        <PageHeader title="Messages" subtitle="Private messages with your instructors" />
+        <div className="panel"><div className="empty"><h2>Messages are turned off for your cohort</h2><p>Your instructor has switched private messages off. Ask in Doubts instead, where your instructors and classmates can answer.</p><p><a className="link" href="/doubts">Go to Doubts</a></p></div></div>
+      </>
+    );
+  }
   const [talks, people] = await Promise.all([threads(me), contacts(me)]);
   return (
     <div className="chat-page">

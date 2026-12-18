@@ -1,0 +1,26 @@
+import { describe, expect, it } from "vitest";
+import { parseProblems } from "./sheets";
+
+describe("parseProblems", () => {
+  it("reads title, link and difficulty in any order", () => {
+    const { problems, skipped } = parseProblems("Two Sum | https://leetcode.com/problems/two-sum/ | Easy\nhard | Word Ladder\n3. Valid Parentheses, https://leetcode.com/problems/valid-parentheses/, easy");
+    expect(skipped).toBe(0);
+    expect(problems).toEqual([
+      { title: "Two Sum", url: "https://leetcode.com/problems/two-sum/", difficulty: "EASY" },
+      { title: "Word Ladder", url: undefined, difficulty: "HARD" },
+      { title: "Valid Parentheses", url: "https://leetcode.com/problems/valid-parentheses/", difficulty: "EASY" },
+    ]);
+  });
+
+  it("names a problem from a bare link and defaults to medium", () => {
+    expect(parseProblems("https://leetcode.com/problems/longest-consecutive-sequence/description/").problems).toEqual([
+      { title: "Longest Consecutive Sequence", url: "https://leetcode.com/problems/longest-consecutive-sequence/description/", difficulty: "MEDIUM" },
+    ]);
+  });
+
+  it("keeps commas inside a title and skips lines with nothing usable", () => {
+    const { problems, skipped } = parseProblems("Best Time to Buy, Sell Stock | medium\n\n|\neasy");
+    expect(problems).toEqual([{ title: "Best Time to Buy, Sell Stock", url: undefined, difficulty: "MEDIUM" }]);
+    expect(skipped).toBe(2);
+  });
+});

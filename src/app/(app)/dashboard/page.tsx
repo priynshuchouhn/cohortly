@@ -17,6 +17,8 @@ import { learningPath } from "@/lib/path";
 import { DailyCard } from "@/components/daily-card";
 import { PulseCard } from "@/components/pulse-card";
 import { pulseDue } from "@/lib/pulse";
+import { SessionFeedbackCard } from "@/components/session-feedback";
+import { feedbackDue } from "@/lib/session-feedback";
 import { Celebrate } from "@/components/celebrate";
 import { dailyProblem } from "@/lib/fun";
 import { studentProgress } from "@/lib/engage";
@@ -77,6 +79,7 @@ export default async function Dashboard() {
   const upcoming: Upcoming[] = (learner ?? staff)!.upcoming;
   const headline = user.role === "ADMIN" ? "Here is what is happening across your institution." : user.role === "INSTRUCTOR" ? "Here is what your cohorts need from you." : "Here is what to work on and what is coming up.";
 
+  const askClass = student ? await feedbackDue(user) : null;
   return (
     <>
       <PageHeader title={`${greeting()}, ${user.name.split(" ")[0]}`} subtitle={headline} />
@@ -135,6 +138,7 @@ export default async function Dashboard() {
           ) : (
             <div className="all-clear"><CircleCheck aria-hidden="true" />{student ? "You are all caught up. Nothing needs your attention right now." : "Nothing is waiting on you right now."}</div>
           )}
+          {askClass && <SessionFeedbackCard key={askClass.id} sessionId={askClass.id} title={askClass.title} />}
           {student && (await pulseDue(user)) && <PulseCard />}
         </div>
         <aside className="home-side">

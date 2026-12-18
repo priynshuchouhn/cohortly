@@ -3,11 +3,14 @@ import { HttpError, forbidden, notFound } from "./http";
 import { Cohort, OfficeSlot, User } from "./models";
 import { notify } from "./notify";
 import { audit } from "./audit";
+import { switchesFor } from "./cohort-switches";
 import type { SessionUser } from "./auth";
 import type { z } from "zod";
 import type { officeSlotsSchema } from "./validation";
 
-export type Slot = { id: string; startsAt: string; minutes: number; location?: string; instructor: string; instructorId: string; student?: string; studentId?: string; topic?: string; mine: boolean };
+export type Slot = { id: string; startsAt: string; minutes: number; location?: string; instructor: string; instructorId: string; student?: string; studentId?: string; topic?: string; mine: boolean; join?: string };
+
+const isLink = (v?: string | null) => Boolean(v && /^https:\/\//i.test(v));
 
 const when = (d: Date) => d.toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 
@@ -28,11 +31,13 @@ export async function openSlots(user: SessionUser, input: z.infer<typeof officeS
 /** The staff a student can book with: the instructors of their cohort. */
 async function teachersOf(user: SessionUser): Promise<string[]> {
   if (!user.cohortId) return [];
-  const cohort = await Cohort.findOne({ _id: user.cohortId, institutionId: user.institutionId }).select("instructorIds").lean() as { instructorIds?: unknown[] } | null;
+  const cohort = await Cohort.findOne({ _id: user.cohortId, institutionId: user.institutionId }).select("instructorIds officeHoursOff").lean() as { instructorIds?: unknown[]; officeHoursOff?: boolean } | null;
+  // Switched off for this cohort: nobody to book with. A booking made earlier stays visible.
+  if (cohort?.officeHoursOff) return [];
   return (cohort?.instructorIds ?? []).map(String);
 }
 
-type Row = { _id: unknown; startsAt: Date; minutes: number; location?: string; topic?: string; instructorId: { _id: unknown; name: string } | null; studentId?: { _id: unknown; name: string } | null };
+type Row = { _id: unknown; startsAt: Date; minutes: number; location?: string; topic?: string; instructorId: { _id: unknown; name: string; meetLink?: string } | null; studentId?: { _id: unknown; name: string } | null };
 
 /** Upcoming slots: a student sees free ones from their instructors plus their own bookings; staff see their own (admins: all). */
 export async function listSlots(user: SessionUser): Promise<Slot[]> {
@@ -41,8 +46,15 @@ export async function listSlots(user: SessionUser): Promise<Slot[]> {
   const query = user.role === "STUDENT"
     ? { ...soon, $or: [{ studentId: user.id }, { instructorId: { $in: await teachersOf(user) }, studentId: null, startsAt: { $gt: new Date() } }] }
     : user.role === "INSTRUCTOR" ? { ...soon, instructorId: user.id } : soon;
-  const rows = await OfficeSlot.find(query).populate("instructorId", "name").populate("studentId", "name").sort({ startsAt: 1 }).limit(200).lean() as Row[];
+  const rows = await OfficeSlot.find(query).populate("instructorId", "name meetLink").populate("studentId", "name").sort({ startsAt: 1 }).limit(200).lean() as Row[];
+  // Where to meet: a link typed on the slot wins, otherwise the instructor's own meeting room.
+  // A student gets it only for a slot they have booked.
+  const join = (r: Row) => {
+    const url = isLink(r.location) ? r.location : isLink(r.instructorId?.meetLink) ? r.instructorId!.meetLink : undefined;
+    return user.role !== "STUDENT" || String(r.studentId?._id) === user.id ? url : undefined;
+  };
   return rows.filter(r => r.instructorId).map(r => ({
+    join: join(r),
     id: String(r._id), startsAt: r.startsAt.toISOString(), minutes: r.minutes, location: r.location || undefined,
     instructor: r.instructorId!.name, instructorId: String(r.instructorId!._id),
     student: r.studentId?.name, studentId: r.studentId ? String(r.studentId._id) : undefined, topic: r.topic || undefined,
@@ -55,6 +67,7 @@ export async function bookSlot(user: SessionUser, id: string, topic?: string) {
   await connectDb();
   const slot = await OfficeSlot.findOne({ _id: id, institutionId: user.institutionId });
   if (!slot) throw notFound("Slot");
+  if (!(await switchesFor(user)).office) throw new HttpError(403, "Office hours are turned off for your cohort");
   if (!(await teachersOf(user)).includes(String(slot.instructorId))) throw forbidden();
   if (slot.startsAt.getTime() <= Date.now()) throw new HttpError(400, "That slot has already started");
   // One upcoming booking per instructor, so one student cannot take the whole afternoon.

@@ -164,6 +164,9 @@ export const cohortPatchSchema = z.object({
   endDate: z.coerce.date().optional(),
   status: z.enum(["ACTIVE", "UPCOMING", "COMPLETED"]).optional(),
   instructorIds: z.array(objectId).max(20).optional(),
+  // Staff can switch private messages and office hours off for one cohort.
+  messagesOff: z.boolean().optional(),
+  officeHoursOff: z.boolean().optional(),
 });
 
 export const sessionPatchSchema = z.object({

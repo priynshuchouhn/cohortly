@@ -1390,6 +1390,67 @@ describe("messages, office hours and search", () => {
     expect((await call(live, {})).status).toBe(401);
   });
 
+  it("lets staff turn messages and office hours off for one cohort", async () => {
+    await settle();
+    const cohort = (await import("@/app/api/cohorts/[id]/route")).PATCH;
+    const messages = await import("@/app/api/messages/route");
+    const one = (await import("@/app/api/messages/[id]/route")).GET;
+    const office = await import("@/app/api/office-hours/route");
+    const slot = await import("@/app/api/office-hours/[id]/route");
+    const { Cohort, OfficeSlot } = await import("@/lib/models");
+    const alpha = String(w.alpha._id);
+    const flip = (as: string, body: object) => call(cohort as never, { as, id: alpha, method: "PATCH", body });
+    await call(messages.POST, { as: w.tokens.sam, body: { to: w.ids.teacher, body: "Before the switch" } });
+    const startsAt = new Date(Date.now() + 80 * 3_600_000).toISOString();
+    await call(office.POST, { as: w.tokens.teacher, body: { startsAt, minutes: 15, count: 1 } });
+    const free = async () => (await call(office.GET, { as: w.tokens.sam })).data.filter((s: { startsAt: string }) => s.startsAt === startsAt);
+    expect(await free()).toHaveLength(1);
+    // Students and another cohort's instructor cannot flip the switches; the cohort's own instructor can.
+    expect((await flip(w.tokens.sam, { messagesOff: true })).status).toBe(403);
+    expect((await flip(w.tokens.betaTeacher, { messagesOff: true })).status).toBe(403);
+    expect((await flip(w.tokens.teacher, { messagesOff: true, officeHoursOff: true })).status).toBe(200);
+    // Messages: closed in both directions, and nothing is left in either list.
+    expect((await call(messages.POST, { as: w.tokens.sam, body: { to: w.ids.teacher, body: "Hello?" } })).status).toBe(403);
+    expect((await call(messages.POST, { as: w.tokens.teacher, body: { to: w.ids.sam, body: "Hello?" } })).status).toBe(403);
+    expect((await call(one, { as: w.tokens.sam, id: w.ids.teacher })).status).toBe(403);
+    expect((await call(messages.GET, { as: w.tokens.sam })).data).toHaveLength(0);
+    expect((await call(messages.GET, { as: w.tokens.teacher })).data.some((t: { id: string }) => t.id === w.ids.sam)).toBe(false);
+    // Office hours: no free slots to see, and booking by id is refused.
+    const [open] = await OfficeSlot.find({ startsAt: new Date(startsAt) }).lean();
+    expect(await free()).toHaveLength(0);
+    expect((await call(slot.POST, { as: w.tokens.sam, id: String(open._id), body: {} })).status).toBe(403);
+    // The other cohort is untouched.
+    expect((await call(messages.POST, { as: w.tokens.bea, body: { to: w.ids.betaTeacher, body: "Still works" } })).status).toBe(201);
+    // Switching back on restores both, with the earlier conversation intact.
+    expect((await flip(w.tokens.admin, { messagesOff: false, officeHoursOff: false })).status).toBe(200);
+    expect((await call(one, { as: w.tokens.sam, id: w.ids.teacher })).data.notes.some((n: { body: string }) => n.body === "Before the switch")).toBe(true);
+    expect(await free()).toHaveLength(1);
+    await OfficeSlot.deleteOne({ _id: open._id });
+    expect(await Cohort.countDocuments({ _id: alpha, messagesOff: true })).toBe(0);
+  });
+
+  it("shows the other person as typing for a few seconds, and stops when they send", async () => {
+    await settle();
+    const { POST } = await import("@/app/api/messages/route");
+    const one = (await import("@/app/api/messages/[id]/route")).GET;
+    const typing = (await import("@/app/api/messages/[id]/typing/route")).POST;
+    const { Typing } = await import("@/lib/models");
+    const seen = async () => (await call(one, { as: w.tokens.teacher, id: w.ids.sam, query: { since: new Date().toISOString() } })).data.typing;
+    expect(await seen()).toBe(false);
+    expect((await call(typing, { as: w.tokens.sam, id: w.ids.teacher })).status).toBe(200);
+    expect(await seen()).toBe(true);
+    // Only the person being written to sees it, and only people who may talk can signal it.
+    expect((await call(one, { as: w.tokens.sam, id: w.ids.teacher })).data.typing).toBe(false);
+    expect((await call(typing, { as: w.tokens.sam, id: w.ids.betaTeacher })).status).toBe(403);
+    // A signal that is not repeated goes stale.
+    await Typing.updateOne({ fromId: w.ids.sam, toId: w.ids.teacher }, { at: new Date(Date.now() - 10_000) });
+    expect(await seen()).toBe(false);
+    // Sending the message ends it at once.
+    await call(typing, { as: w.tokens.sam, id: w.ids.teacher });
+    await call(POST, { as: w.tokens.sam, body: { to: w.ids.teacher, body: "Sent while typing" } });
+    expect(await seen()).toBe(false);
+  });
+
   it("tells the sender when a message was delivered and when it was read", async () => {
     await settle();
     const { POST } = await import("@/app/api/messages/route");
@@ -1439,6 +1500,33 @@ describe("messages, office hours and search", () => {
     expect((await call(GET, { as: w.tokens.teacher })).data).toHaveLength(1);
   });
 
+  it("gives the booked student a Join link from the instructor's meeting room", async () => {
+    await settle();
+    const account = (await import("@/app/api/account/route")).PATCH;
+    const { GET, POST } = await import("@/app/api/office-hours/route");
+    const slot = await import("@/app/api/office-hours/[id]/route");
+    const { OfficeSlot, User } = await import("@/lib/models");
+    // Only a secure link is accepted, and a student cannot set one.
+    expect((await call(account as never, { as: w.tokens.teacher, method: "PATCH", body: { meetLink: "meet.google.com/abc" } })).status).toBe(400);
+    expect((await call(account as never, { as: w.tokens.teacher, method: "PATCH", body: { meetLink: "javascript:alert(1)" } })).status).toBe(400);
+    expect((await call(account as never, { as: w.tokens.teacher, method: "PATCH", body: { meetLink: "https://meet.google.com/abc-defg-hij" } })).status).toBe(200);
+    await call(account as never, { as: w.tokens.sam, method: "PATCH", body: { meetLink: "https://example.com/room" } });
+    expect((await User.findById(w.ids.sam).lean() as { meetLink?: string }).meetLink).toBeFalsy();
+    const startsAt = new Date(Date.now() + 50 * 3_600_000).toISOString();
+    expect((await call(POST, { as: w.tokens.teacher, body: { startsAt, minutes: 15, count: 2 } })).status).toBe(201);
+    const mine = (list: { id: string; startsAt: string; join?: string }[]) => list.filter(s => Date.parse(s.startsAt) >= Date.parse(startsAt));
+    // A free slot does not hand the link to students; the instructor sees it.
+    const [first, second] = mine((await call(GET, { as: w.tokens.sam })).data);
+    expect(first.join).toBeUndefined();
+    expect(mine((await call(GET, { as: w.tokens.teacher })).data)[0].join).toBe("https://meet.google.com/abc-defg-hij");
+    expect((await call(slot.POST, { as: w.tokens.sam, id: first.id, body: {} })).status).toBe(200);
+    expect(mine((await call(GET, { as: w.tokens.sam })).data)[0].join).toBe("https://meet.google.com/abc-defg-hij");
+    // A link typed on the slot itself wins over the profile.
+    await OfficeSlot.updateOne({ _id: second.id }, { location: "https://zoom.us/j/123" });
+    expect(mine((await call(GET, { as: w.tokens.teacher })).data)[1].join).toBe("https://zoom.us/j/123");
+    await OfficeSlot.deleteMany({ _id: { $in: [first.id, second.id] } });
+  });
+
   it("searches only what the person is allowed to see", async () => {
     await settle();
     const { GET } = await import("@/app/api/search/route");
@@ -1483,6 +1571,154 @@ describe("email reminders choice", () => {
     expect(outbox).toHaveLength(0);
     await notify([w.ids.sam], { type: "EVALUATION", title: "Your solution was approved" });
     expect(outbox.map(e => e.to)).toEqual(["sam.student@test.dev"]);
+  });
+});
+
+describe("session feedback and problem sheets", () => {
+  it("takes one answer per student after a class and shows staff the totals without names", async () => {
+    const { User, Session, Attendance, SessionFeedback } = await import("@/lib/models");
+    await User.updateMany({ _id: { $in: [w.ids.sam, w.ids.lee, w.ids.fresh] } }, { cohortId: w.alpha._id, status: "ACTIVE" });
+    const give = (await import("@/app/api/sessions/[id]/feedback/route")).POST;
+    const { feedbackDue, sessionFeedback, feedbackTotals, didNotLand } = await import("@/lib/session-feedback");
+    const base = { institutionId: w.alpha.institutionId, cohortId: w.alpha._id, instructorId: w.ids.teacher };
+    const hour = 3_600_000;
+    const past = await Session.create({ ...base, title: "Recursion trees", startsAt: new Date(Date.now() - 3 * hour), endsAt: new Date(Date.now() - 2 * hour) });
+    const future = await Session.create({ ...base, title: "Backtracking", startsAt: new Date(Date.now() + 24 * hour), endsAt: new Date(Date.now() + 25 * hour) });
+    const old = await Session.create({ ...base, title: "Long ago", startsAt: new Date(Date.now() - 240 * hour), endsAt: new Date(Date.now() - 239 * hour) });
+    const id = String(past._id);
+    const sam = { id: w.ids.sam, role: "STUDENT", institutionId: String(w.alpha.institutionId), cohortId: String(w.alpha._id), name: "Sam", email: "s@x" } as never;
+    expect(await feedbackDue(sam)).toMatchObject({ id, title: "Recursion trees" });
+    // Not before the class ends, not long after, not staff, not another cohort, not a bad value.
+    expect((await call(give, { as: w.tokens.sam, id: String(future._id), body: { rating: 3 } })).status).toBe(400);
+    expect((await call(give, { as: w.tokens.sam, id: String(old._id), body: { rating: 3 } })).status).toBe(400);
+    expect((await call(give, { as: w.tokens.teacher, id, body: { rating: 3 } })).status).toBe(403);
+    expect((await call(give, { as: w.tokens.bea, id, body: { rating: 3 } })).status).toBe(404);
+    expect((await call(give, { as: w.tokens.sam, id, body: { rating: 5 } })).status).toBe(400);
+    // One tap, then a changed mind with a comment: still one answer.
+    expect((await call(give, { as: w.tokens.sam, id, body: { rating: 3 } })).status).toBe(200);
+    expect((await call(give, { as: w.tokens.sam, id, body: { rating: 1, note: "Lost at the memo step" } })).status).toBe(200);
+    expect(await SessionFeedback.countDocuments({ sessionId: id, studentId: w.ids.sam })).toBe(1);
+    // Answered, so the home page stops asking about this class.
+    expect((await feedbackDue(sam))?.id).not.toBe(id);
+    // Someone marked absent is not asked and cannot answer.
+    await Attendance.create({ sessionId: id, studentId: w.ids.lee, status: "ABSENT", source: "MANUAL" });
+    expect((await call(give, { as: w.tokens.lee, id, body: { rating: 2 } })).status).toBe(403);
+    // The instructor corrects the mark, and now they can.
+    await Attendance.updateOne({ sessionId: id, studentId: w.ids.lee }, { status: "LATE" });
+    expect((await call(give, { as: w.tokens.lee, id, body: { rating: 2 } })).status).toBe(200);
+    const seen = await sessionFeedback(id);
+    expect(seen.totals).toEqual({ total: 2, clear: 0, partly: 1, lost: 1 });
+    expect(seen.notes).toEqual([{ id: expect.any(String), rating: 1, note: "Lost at the memo step" }]);
+    expect(JSON.stringify(seen)).not.toContain(w.ids.sam);
+    // "Did not land" needs at least three answers with a third of them lost.
+    expect(didNotLand((await feedbackTotals([past._id])).get(id))).toBe(false);
+    expect(didNotLand({ total: 3, clear: 2, partly: 0, lost: 1 })).toBe(true);
+    await Session.deleteMany({ _id: { $in: [past._id, future._id, old._id] } });
+    await SessionFeedback.deleteMany({ sessionId: id });
+    await Attendance.deleteMany({ sessionId: id });
+  });
+
+  it("lets staff build a sheet from pasted lines and students tick through it", async () => {
+    const sheets = await import("@/app/api/sheets/route");
+    const one = await import("@/app/api/sheets/[id]/route");
+    const tick = (await import("@/app/api/sheets/[id]/done/route")).POST;
+    const text = "Two Sum | https://leetcode.com/problems/two-sum/ | easy\nhttps://leetcode.com/problems/group-anagrams/\nTrapping Rain Water | hard\n|";
+    expect((await call(sheets.POST, { as: w.tokens.sam, body: { title: "Mine", problems: text } })).status).toBe(403);
+    const made = await call(sheets.POST, { as: w.tokens.teacher, body: { title: "Amazon arrays", tag: "Amazon", status: "DRAFT", problems: text } });
+    expect(made.status).toBe(201);
+    expect(made.data).toMatchObject({ added: 3, skipped: 1 });
+    const id = made.data.id;
+    // A draft is invisible to students.
+    expect((await call(sheets.GET, { as: w.tokens.sam })).data).toHaveLength(0);
+    expect((await call(one.GET, { as: w.tokens.sam, id })).status).toBe(404);
+    expect((await call(one.PATCH as never, { as: w.tokens.sam, id, method: "PATCH", body: { status: "PUBLISHED" } })).status).toBe(403);
+    expect((await call(one.PATCH as never, { as: w.tokens.teacher, id, method: "PATCH", body: { status: "PUBLISHED" } })).status).toBe(200);
+    const open = (await call(one.GET, { as: w.tokens.sam, id })).data;
+    expect(open.problems.map((p: { title: string; difficulty: string }) => [p.title, p.difficulty])).toEqual([["Two Sum", "EASY"], ["Group Anagrams", "MEDIUM"], ["Trapping Rain Water", "HARD"]]);
+    // Ticking is the student's own, can be undone, and only works on problems of this sheet.
+    const [first, second] = open.problems;
+    expect((await call(tick, { as: w.tokens.sam, id, body: { problemId: first.id, done: true } })).status).toBe(200);
+    expect((await call(tick, { as: w.tokens.sam, id, body: { problemId: first.id, done: true } })).status).toBe(200);
+    expect((await call(tick, { as: w.tokens.sam, id, body: { problemId: second.id, done: true } })).status).toBe(200);
+    expect((await call(tick, { as: w.tokens.sam, id, body: { problemId: second.id, done: false } })).status).toBe(200);
+    expect((await call(tick, { as: w.tokens.sam, id, body: { problemId: w.ids.sam, done: true } })).status).toBe(404);
+    expect((await call(tick, { as: w.tokens.teacher, id, body: { problemId: first.id, done: true } })).status).toBe(403);
+    expect((await call(sheets.GET, { as: w.tokens.sam })).data[0]).toMatchObject({ title: "Amazon arrays", total: 3, done: 1, easy: 1, medium: 1, hard: 1 });
+    expect((await call(sheets.GET, { as: w.tokens.lee })).data[0].done).toBe(0);
+    // Staff see how many solved each problem, and removing a problem drops its ticks.
+    const staffView = (await call(one.GET, { as: w.tokens.teacher, id })).data;
+    expect(staffView.started).toBe(1);
+    expect(staffView.problems[0].solvedBy).toBe(1);
+    expect((await call(one.PATCH as never, { as: w.tokens.teacher, id, method: "PATCH", body: { removeProblem: first.id } })).status).toBe(200);
+    expect((await call(sheets.GET, { as: w.tokens.sam })).data[0]).toMatchObject({ total: 2, done: 0 });
+    expect((await call(one.PATCH as never, { as: w.tokens.teacher, id, method: "PATCH", body: { problems: "   " } })).status).toBe(400);
+    expect((await call(one.PATCH as never, { as: w.tokens.teacher, id, method: "PATCH", body: { problems: "Edit Distance | hard" } })).data.added).toBe(1);
+    // Another institution cannot reach it, and deleting removes it for everyone.
+    expect((await call(one.GET, { as: w.tokens.outsider, id })).status).toBe(404);
+    expect((await call(one.DELETE as never, { as: w.tokens.teacher, id, method: "DELETE" })).status).toBe(200);
+    expect((await call(sheets.GET, { as: w.tokens.sam })).data).toHaveLength(0);
+  });
+});
+
+describe("study room", () => {
+  it("keeps a private board, times focus blocks on the server and shares only counts", async () => {
+    const { StudyFocus, StudyTask, Assignment } = await import("@/lib/models");
+    const room = await import("@/app/api/study/route");
+    const one = await import("@/app/api/study/[id]/route");
+    const focus = await import("@/app/api/study/focus/route");
+    const { studyingNow, stopFocus, startFocus } = await import("@/lib/study");
+    expect((await call(room.GET, { as: w.tokens.teacher })).status).toBe(403);
+    expect((await call(room.POST, { as: w.tokens.sam, body: { kind: "TASK", title: "x" } })).status).toBe(400);
+    const own = (await call(room.POST, { as: w.tokens.sam, body: { kind: "TASK", title: "Revise binary search" } })).data;
+    expect(own).toMatchObject({ kind: "TASK", status: "TODO", minutes: 0 });
+    // An assignment can be picked only from the student's own cohort, and takes its name.
+    const theirs = await Assignment.findOne({ cohortId: w.alpha._id }).select("title").lean() as { _id: unknown; title: string } | null;
+    const other = await Assignment.findOne({ cohortId: w.beta._id }).select("_id").lean() as { _id: unknown } | null;
+    if (theirs) expect((await call(room.POST, { as: w.tokens.sam, body: { kind: "ASSIGNMENT", refId: String(theirs._id) } })).data).toMatchObject({ title: theirs.title, href: `/assignments/${theirs._id}` });
+    if (other) expect((await call(room.POST, { as: w.tokens.sam, body: { kind: "ASSIGNMENT", refId: String(other._id) } })).status).toBe(404);
+    // Nobody else can see, move or delete the task.
+    expect((await call(room.GET, { as: w.tokens.lee })).data.tasks).toHaveLength(0);
+    expect((await call(one.PATCH as never, { as: w.tokens.lee, id: own.id, method: "PATCH", body: { status: "DONE" } })).status).toBe(404);
+    expect((await call(one.DELETE as never, { as: w.tokens.lee, id: own.id, method: "DELETE" })).status).toBe(404);
+    // Only the offered lengths; starting moves the task to Doing.
+    expect((await call(focus.POST, { as: w.tokens.sam, body: { taskId: own.id, minutes: 20 } })).status).toBe(400);
+    expect((await call(focus.POST, { as: w.tokens.lee, body: { taskId: own.id, minutes: 25 } })).status).toBe(404);
+    const began = await call(focus.POST, { as: w.tokens.sam, body: { taskId: own.id, minutes: 25 } });
+    expect(began.status).toBe(200);
+    const mine = (await call(room.GET, { as: w.tokens.sam })).data;
+    expect(mine.tasks.find((t: { id: string }) => t.id === own.id).status).toBe("DOING");
+    expect(mine.focus).toMatchObject({ taskId: own.id, minutes: 25 });
+    // Others see a number, never a name; you are not counted for yourself.
+    expect(mine.counts).toEqual({ TASK: 0, ASSIGNMENT: 0, NOTES: 0 });
+    const seen = (await call(room.GET, { as: w.tokens.lee })).data;
+    expect(seen.counts).toEqual({ TASK: 1, ASSIGNMENT: 0, NOTES: 0 });
+    expect(JSON.stringify(seen)).not.toContain(w.ids.sam);
+    const outsider = { id: w.ids.outsider, role: "STUDENT", institutionId: "0".repeat(24) } as never;
+    expect(await studyingNow(outsider)).toEqual({ TASK: 0, ASSIGNMENT: 0, NOTES: 0 });
+    // Minutes come from the server clock and never exceed the block.
+    const sam = { id: w.ids.sam, role: "STUDENT", institutionId: String(w.alpha.institutionId), cohortId: String(w.alpha._id) } as never;
+    const t0 = Date.now();
+    await startFocus(sam, { taskId: own.id, minutes: 15 }, t0);
+    expect(await stopFocus(sam, {}, t0 + 7.5 * 60_000)).toEqual({ minutes: 7 });
+    await startFocus(sam, { taskId: own.id, minutes: 15 }, t0);
+    expect(await stopFocus(sam, {}, t0 + 90 * 60_000)).toEqual({ minutes: 15 });
+    expect((await StudyTask.findById(own.id).lean() as { minutes: number }).minutes).toBe(22);
+    // A block that ran out while the tab was closed is credited the next time the board loads.
+    await startFocus(sam, { taskId: own.id, minutes: 15 }, Date.now() - 40 * 60_000);
+    const back = (await call(room.GET, { as: w.tokens.sam })).data;
+    expect(back.focus).toBeNull();
+    expect(back.tasks.find((t: { id: string }) => t.id === own.id).minutes).toBe(37);
+    expect((await call(focus.DELETE as never, { as: w.tokens.sam, method: "DELETE" })).data).toEqual({ minutes: 0 });
+    // Marking the timed task done ends its timer; a block that ran out stops counting.
+    await call(focus.POST, { as: w.tokens.sam, body: { taskId: own.id, minutes: 25 } });
+    expect((await call(one.PATCH as never, { as: w.tokens.sam, id: own.id, method: "PATCH", body: { status: "DONE" } })).data.status).toBe("DONE");
+    expect(await StudyFocus.countDocuments({ userId: w.ids.sam })).toBe(0);
+    await call(focus.POST, { as: w.tokens.sam, body: { minutes: 15 } });
+    await StudyFocus.updateOne({ userId: w.ids.sam }, { endsAt: new Date(Date.now() - 1000) });
+    expect((await call(room.GET, { as: w.tokens.lee })).data.counts.TASK).toBe(0);
+    expect((await call(one.DELETE as never, { as: w.tokens.sam, id: own.id, method: "DELETE" })).status).toBe(200);
+    await StudyTask.deleteMany({ userId: w.ids.sam });
+    await StudyFocus.deleteMany({ userId: w.ids.sam });
   });
 });
 

@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  Bell, BookOpen, CalendarClock, MessagesSquare, CalendarDays, ChartNoAxesCombined, CircleHelp, ClipboardCheck, Handshake, Home, KeyRound, ListChecks, LogOut, Menu, MessageCircleQuestion, NotebookPen, RotateCcw, QrCode, TrendingUp, Trophy, Users, School, Presentation } from "lucide-react";
+  Bell, BookOpen, ListTodo, Timer, CalendarClock, MessagesSquare, CalendarDays, ChartNoAxesCombined, CircleHelp, ClipboardCheck, Handshake, Home, KeyRound, ListChecks, LogOut, Menu, MessageCircleQuestion, NotebookPen, RotateCcw, QrCode, TrendingUp, Trophy, Users, School, Presentation } from "lucide-react";
 import type { Role } from "@/lib/models";
 
 type Item = { href: string; label: string; icon: typeof Bell; also?: string[]; count?: "unread" | "review" | "messages" };
@@ -12,7 +12,12 @@ type Group = { title?: string; items: Item[] };
 type Counts = { unread: number; review: number; messages: number };
 
 /** Each role gets its own menu, in the order they use it, with words that match what they do. */
-function menu(role: Role): Group[] {
+/** The role's menu without the entries a cohort has switched off. */
+function menu(role: Role, hide: string[] = []): Group[] {
+  return fullMenu(role).map(group => ({ ...group, items: group.items.filter(item => !hide.includes(item.href)) }));
+}
+
+function fullMenu(role: Role): Group[] {
   if (role === "STUDENT") {
     return [
       { items: [{ href: "/dashboard", label: "Home", icon: Home }] },
@@ -22,6 +27,8 @@ function menu(role: Role): Group[] {
         { href: "/progress", label: "My progress", icon: TrendingUp },
         { href: "/quizzes", label: "Quizzes", icon: CircleHelp },
         { href: "/curriculum", label: "Curriculum", icon: BookOpen },
+        { href: "/sheets", label: "Problem sheets", icon: ListTodo },
+        { href: "/study", label: "Study room", icon: Timer },
         { href: "/revision", label: "Revision", icon: RotateCcw },
         { href: "/journal", label: "Mistake journal", icon: NotebookPen },
       ] },
@@ -48,6 +55,7 @@ function menu(role: Role): Group[] {
       { href: "/office-hours", label: "Office hours", icon: CalendarClock },
       { href: "/mocks", label: "Mock interviews", icon: Handshake },
       { href: "/curriculum", label: "Curriculum", icon: BookOpen },
+      { href: "/sheets", label: "Problem sheets", icon: ListTodo },
     ] },
     { title: "Track", items: [
       { href: "/cohorts", label: "Cohorts", icon: School },
@@ -86,11 +94,11 @@ function NavItem({ item, active, counts, label, onNavigate }: { item: Item; acti
 }
 
 /** The full grouped menu, used in the desktop sidebar and inside the phone's "More" sheet. */
-export function NavLinks({ role, counts, onNavigate }: { role: Role; counts: Counts; onNavigate?: () => void }) {
+export function NavLinks({ role, counts, hide, onNavigate }: { role: Role; counts: Counts; hide?: string[]; onNavigate?: () => void }) {
   const { isActive } = useActive();
   return (
     <>
-      {menu(role).map((group, index) => (
+      {menu(role, hide).map((group, index) => (
         <div key={group.title ?? index} role="group" aria-label={group.title}>
           {group.title && <div className="nav-group" aria-hidden="true">{group.title}</div>}
           <div className="nav">{group.items.map(item => <NavItem key={item.href} item={item} active={isActive(item)} counts={counts} onNavigate={onNavigate} />)}</div>
@@ -101,10 +109,10 @@ export function NavLinks({ role, counts, onNavigate }: { role: Role; counts: Cou
 }
 
 /** Phone navigation: four main destinations and a "More" sheet holding the rest. */
-export function MobileNav({ role, counts, name }: { role: Role; counts: Counts; name: string }) {
+export function MobileNav({ role, counts, name, hide }: { role: Role; counts: Counts; name: string; hide?: string[] }) {
   const { pathname, isActive } = useActive();
   const sheet = useRef<HTMLDialogElement>(null);
-  const all = menu(role).flatMap(group => group.items);
+  const all = menu(role, hide).flatMap(group => group.items);
   const primary = PRIMARY[role].map(href => all.find(item => item.href === href)!).filter(Boolean);
   const inMore = all.some(item => !primary.includes(item) && isActive(item));
   // Close the sheet whenever the page changes.
@@ -120,7 +128,7 @@ export function MobileNav({ role, counts, name }: { role: Role; counts: Counts; 
       </nav>
       <dialog ref={sheet} className="more-sheet" aria-label="Menu" onClick={event => { if (event.target === sheet.current) sheet.current?.close(); }}>
         <div className="sheet-user"><div className="avatar">{name[0]}</div><div><strong>{name}</strong><br /><span>{role.toLowerCase()}</span></div></div>
-        <NavLinks role={role} counts={counts} onNavigate={() => sheet.current?.close()} />
+        <NavLinks role={role} counts={counts} hide={hide} onNavigate={() => sheet.current?.close()} />
         <div className="sheet-actions">
           <Link className="button secondary" href="/change-password"><KeyRound aria-hidden="true" />Password</Link>
           <form action="/api/auth/logout" method="post"><button className="button secondary"><LogOut aria-hidden="true" />Sign out</button></form>

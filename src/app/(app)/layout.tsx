@@ -6,6 +6,7 @@ import { JoinCohort } from "@/components/join-cohort";
 import { pendingJoin } from "@/lib/join";
 import { AppShell } from "@/components/app-shell";
 import { menuCounts } from "@/lib/counts";
+import { switchesFor } from "@/lib/cohort-switches";
 
 export default async function Layout({ children }: { children: React.ReactNode }) {
   const user = await currentUser();
@@ -26,5 +27,8 @@ export default async function Layout({ children }: { children: React.ReactNode }
       </main>
     );
   }
-  return <AppShell user={user} counts={await menuCounts(user)}>{children}</AppShell>;
+  const [counts, can] = await Promise.all([menuCounts(user), switchesFor(user)]);
+  // Menu entries a student's cohort has switched off.
+  const hide = [!can.messages && "/messages", !can.office && "/office-hours"].filter(Boolean) as string[];
+  return <AppShell user={user} counts={counts} hide={hide}>{children}</AppShell>;
 }

@@ -14,7 +14,9 @@ function Status({ at, marks }: { at: string; marks: Marks }) {
   const Icon = state === "Sent" ? Check : CheckCheck;
   return <em className={`chat-status ${state.toLowerCase()}`}><Icon size={14} aria-hidden="true" />{state}</em>;
 }
-const EVERY = 4_000;
+const EVERY = 3_000;
+// How often to repeat "I am typing" while the person keeps writing.
+const TYPING_EVERY = 3_000;
 const noop = () => () => {};
 
 const dayKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
@@ -34,6 +36,8 @@ export function Conversation({ other, initial, marks: firstMarks }: { other: { i
   const [notes, setNotes] = useState(initial);
   const [marks, setMarks] = useState(firstMarks);
   const [body, setBody] = useState("");
+  const [typing, setTyping] = useState(false);
+  const lastPing = useRef(0);
   // Dates are in the reader's own time zone, which the server does not know.
   const ready = useSyncExternalStore(noop, () => true, () => false);
   const scroller = useRef<HTMLDivElement>(null);
@@ -45,7 +49,7 @@ export function Conversation({ other, initial, marks: firstMarks }: { other: { i
     if (last) latest.current = last.at;
     const box = scroller.current;
     if (box) box.scrollTop = box.scrollHeight;
-  }, [notes]);
+  }, [notes, typing]);
 
   useEffect(() => {
     let stopped = false;
@@ -54,7 +58,8 @@ export function Conversation({ other, initial, marks: firstMarks }: { other: { i
       const since = latest.current ? `?since=${encodeURIComponent(latest.current)}` : "";
       const r = await fetch(`/api/messages/${other.id}${since}`, { cache: "no-store" }).catch(() => null);
       if (!r?.ok || stopped) return;
-      const news: { notes: Note[]; marks: Marks } = await r.json();
+      const news: { notes: Note[]; marks: Marks; typing: boolean } = await r.json();
+      setTyping(news.typing);
       setMarks(was => (was.deliveredTo === news.marks.deliveredTo && was.readTo === news.marks.readTo ? was : news.marks));
       const fresh = news.notes;
       if (!fresh.length) return;
@@ -75,12 +80,21 @@ export function Conversation({ other, initial, marks: firstMarks }: { other: { i
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }
 
+  function typed(text: string) {
+    setBody(text);
+    grow();
+    if (!text.trim() || Date.now() - lastPing.current < TYPING_EVERY) return;
+    lastPing.current = Date.now();
+    void fetch(`/api/messages/${other.id}/typing`, { method: "POST", keepalive: true }).catch(() => null);
+  }
+
   async function send() {
     const text = body.trim();
     if (!text) return;
     const temp = `sending-${Date.now()}`;
     setNotes(list => [...list, { id: temp, body: text, mine: true, at: new Date().toISOString(), sending: true }]);
     setBody("");
+    lastPing.current = 0;
     requestAnimationFrame(grow);
     const r = await fetch("/api/messages", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ to: other.id, body: text }) }).catch(() => null);
     if (!r?.ok) {
@@ -98,7 +112,7 @@ export function Conversation({ other, initial, marks: firstMarks }: { other: { i
       <header className="chat-head">
         <Link href="/messages" className="chat-back" aria-label="Back to all conversations"><ArrowLeft size={20} /></Link>
         <span className="chat-avatar" aria-hidden="true">{initials(other.name)}</span>
-        <div><h2>{other.name}</h2><p>{other.note ? `${other.note} · only the two of you can read this` : "Only the two of you can read this"}</p></div>
+        <div><h2>{other.name}</h2><p>{typing ? <span className="chat-typing-word">typing…</span> : other.note ? `${other.note} · only the two of you can read this` : "Only the two of you can read this"}</p></div>
       </header>
       <div className="chat-notes" ref={scroller} role="log" aria-label={`Conversation with ${other.name}`} aria-live="polite">
         {notes.length === 0 && <p className="chat-empty">No messages yet. Say hello, or ask your question straight away.</p>}
@@ -119,11 +133,12 @@ export function Conversation({ other, initial, marks: firstMarks }: { other: { i
             </Fragment>
           );
         })}
+        {typing && <div className="chat-note chat-dots" role="status"><p><span className="sr-only">{other.name.split(" ")[0]} is typing</span><i /><i /><i /></p></div>}
       </div>
       <form className="chat-write" onSubmit={e => { e.preventDefault(); void send(); }}>
         <label className="sr-only" htmlFor="chat-body">Your message to {other.name}</label>
         <textarea id="chat-body" ref={field} rows={1} maxLength={4000} placeholder={`Message ${other.name.split(" ")[0]}`} value={body}
-          onChange={e => { setBody(e.target.value); grow(); }}
+          onChange={e => typed(e.target.value)}
           onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
         <button className="button" disabled={!body.trim()} aria-label="Send message"><Send size={18} aria-hidden="true" /><span>Send</span></button>
       </form>
