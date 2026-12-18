@@ -12,6 +12,8 @@ const UserSchema = new Schema({
   mustChangePassword: { type: Boolean, default: false }, passwordChangedAt: Date,
   resetTokenHash: { type: String, index: true, sparse: true, select: false }, resetTokenExpires: Date,
   emailNotifications: { type: Boolean, default: true },
+  // Cohort-wide reminders and announcements by email. Unset until the person answers the question on their home page.
+  emailReminders: { type: Boolean },
   // The person's private ntfy channel. Knowing it is enough to read their notifications, so it is never selected by default.
   ntfyTopic: { type: String, select: false },
   leetcode: { easy: Number, medium: Number, hard: Number, recentSlugs: [String], syncedAt: Date, error: String },

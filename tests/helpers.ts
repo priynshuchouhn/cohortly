@@ -20,6 +20,9 @@ export function pointAtTestDatabase() {
   process.env.MONGODB_URI = uri;
   process.env.JWT_SECRET = "test-secret-test-secret-test-secret-1234";
   process.env.SCHEDULER = "off";
+  // Tests must never send real email, whatever the developer has in their environment.
+  delete process.env.RESEND_API_KEY;
+  delete process.env.SMTP_URL;
   delete process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
   delete process.env.VAPID_PRIVATE_KEY;
   delete process.env.CRON_SECRET;

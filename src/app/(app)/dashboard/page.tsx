@@ -1,4 +1,6 @@
 import { redirect } from "next/navigation";
+import { ReminderAsk } from "@/components/reminder-ask";
+import { mailConfigured } from "@/lib/mail";
 import { format } from "date-fns";
 import Link from "next/link";
 import { currentUser } from "@/lib/auth";
@@ -10,7 +12,7 @@ import { nextSteps, type Step } from "@/lib/next-steps";
 import { Announcements } from "@/components/announcements";
 import { announcementsFor } from "@/lib/announce";
 import { staffCohortIds } from "@/lib/services";
-import { Cohort } from "@/lib/models";
+import { Cohort, User } from "@/lib/models";
 import { learningPath } from "@/lib/path";
 import { DailyCard } from "@/components/daily-card";
 import { PulseCard } from "@/components/pulse-card";
@@ -70,12 +72,15 @@ export default async function Dashboard() {
     student ? (eligibility(user.id, user.institutionId) as Promise<ModuleState[]>) : [],
   ]);
   const level = progress?.summary.level;
+  // Asked once, and only when email can actually be sent.
+  const askReminders = mailConfigured() && (await User.findById(user.id).select("emailReminders emailNotifications").lean().then((u: { emailReminders?: boolean; emailNotifications?: boolean } | null) => u?.emailReminders === undefined && u?.emailNotifications !== false));
   const upcoming: Upcoming[] = (learner ?? staff)!.upcoming;
   const headline = user.role === "ADMIN" ? "Here is what is happening across your institution." : user.role === "INSTRUCTOR" ? "Here is what your cohorts need from you." : "Here is what to work on and what is coming up.";
 
   return (
     <>
       <PageHeader title={`${greeting()}, ${user.name.split(" ")[0]}`} subtitle={headline} />
+      {askReminders && <ReminderAsk email={user.email} />}
       <section className="grid metrics">
         {learner ? (
           <>

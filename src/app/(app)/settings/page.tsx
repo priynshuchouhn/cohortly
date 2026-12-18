@@ -43,7 +43,7 @@ export default async function SettingsPage() {
             </section>
             <section className="panel settings-card">
               <div className="panel-head"><h2>Email</h2></div>
-              <EmailToggle initial={(await User.findById(me.id).select("emailNotifications").lean())?.emailNotifications !== false} configured={mailConfigured()} />
+              <EmailToggle initial={account?.emailNotifications !== false} reminders={account?.emailReminders === true} configured={mailConfigured()} />
             </section>
             <section className="panel settings-card">
               <div className="panel-head"><h2>Calendar feed</h2></div>

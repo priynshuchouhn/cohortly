@@ -6,7 +6,6 @@ import type { SessionUser } from "./auth";
 import { HttpError, forbidden, notFound } from "./http";
 import { audit } from "./audit";
 import { notify } from "./notify";
-import { appUrl, sendEmail } from "./mail";
 import { requireCourse } from "./courses";
 import { hashPassword, staffCohortIds } from "./services";
 import type { cohortSchema, registerSchema } from "./validation";
@@ -126,8 +125,7 @@ export async function decideJoinRequests(user: SessionUser, ids: string[], actio
       const student = await User.findOneAndUpdate({ _id: request.userId, institutionId: user.institutionId, role: "STUDENT", cohortId: null }, { cohortId: request.cohortId._id, enrollmentDate: new Date() }, { returnDocument: "after" });
       await request.deleteOne();
       if (!student) continue;
-      await notify([student._id], { title: `You are in: ${cohortName}`, message: "Your request to join was approved.", type: "JOIN", link: "/dashboard" });
-      await sendEmail({ to: student.email, subject: `You are in: ${cohortName}`, text: `Hi ${student.name.split(" ")[0]},\n\nYour request to join ${cohortName} on Cohortly was approved. Sign in to get started:\n\n${appUrl()}/login` }).catch(() => undefined);
+      await notify([student._id], { title: `You are in: ${cohortName}`, message: `Your request to join ${cohortName} was approved. Sign in to start learning with your cohort.`, type: "JOIN", link: "/dashboard" });
     } else {
       await request.deleteOne();
     }

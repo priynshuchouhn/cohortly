@@ -1325,6 +1325,30 @@ describe("learning progress", () => {
   });
 });
 
+describe("email reminders choice", () => {
+  it("emails cohort-wide notices only to people who said yes, and personal ones regardless", async () => {
+    const { outbox } = await import("@/lib/mail");
+    const { notify } = await import("@/lib/notify");
+    const account = await import("@/app/api/account/route");
+    const everyone = Object.values(w.ids);
+    expect(everyone.length).toBeGreaterThan(5);
+    const { User } = await import("@/lib/models");
+    await User.updateMany({}, { $set: { emailNotifications: true, status: "ACTIVE" }, $unset: { emailReminders: 1 } });
+    outbox.length = 0;
+    await notify(everyone, { type: "ANNOUNCEMENT", title: "Nobody asked for this" });
+    expect(outbox).toHaveLength(0);
+    expect((await call(account.PATCH as never, { as: w.tokens.lee, method: "PATCH", body: { emailReminders: true } })).status).toBe(200);
+    expect((await call(account.PATCH as never, { as: w.tokens.sam, method: "PATCH", body: { emailReminders: false } })).status).toBe(200);
+    await notify(everyone, { type: "ANNOUNCEMENT", title: "Lee asked for this" });
+    expect(outbox.map(e => e.to)).toEqual(["lee.student@test.dev"]);
+    outbox.length = 0;
+    await notify([w.ids.sam], { type: "REMINDER", title: "Due soon", bulk: true });
+    expect(outbox).toHaveLength(0);
+    await notify([w.ids.sam], { type: "EVALUATION", title: "Your solution was approved" });
+    expect(outbox.map(e => e.to)).toEqual(["sam.student@test.dev"]);
+  });
+});
+
 describe("deleting cohorts and people", () => {
   it("lets only an admin delete, and never an admin account or themselves", async () => {
     const people = (await import("@/app/api/people/[id]/route")).DELETE;

@@ -12,6 +12,7 @@ const link = (host: string) => z.string().trim().max(200).nullable().optional()
 
 const schema = z.object({
   emailNotifications: z.boolean().optional(),
+  emailReminders: z.boolean().optional(),
   name: z.string().trim().min(2, "Enter your full name").max(80).optional(),
   bio: text(300), phone: text(20).refine(v => !v || /^[+\d][\d\s-]{6,}$/.test(v), "Enter a valid phone number"),
   leetcodeUsername: text(40).refine(v => !v || /^[\w-]+$/.test(v), "Only the username, not the full link"),

@@ -865,3 +865,12 @@ a.pill { text-decoration: none; }
 .file-remove { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--muted); }
 .file-remove:hover { background: var(--surface-2); color: var(--danger); }
 @media (prefers-reduced-motion: reduce) { .file-drop { transition: none; } }
+
+/* One-time question about email reminders */
+.reminder-ask { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; border-color: var(--primary); background: var(--primary-soft); }
+.reminder-ask > svg { flex: none; width: 26px; height: 26px; color: var(--primary); }
+.reminder-ask > div:first-of-type { flex: 1; min-width: 0; }
+.reminder-ask h2 { margin: 0 0 2px; font-size: 16px; }
+.reminder-ask p { margin: 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.reminder-ask-actions { display: flex; gap: 8px; flex: none; }
+@media (max-width: 720px) { .reminder-ask { flex-direction: column; align-items: stretch; } .reminder-ask > svg { display: none; } .reminder-ask-actions .button { flex: 1; } }

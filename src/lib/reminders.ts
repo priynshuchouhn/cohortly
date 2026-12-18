@@ -34,7 +34,7 @@ export async function sendReminders(now = new Date()) {
         if (!deadline || deadline <= now || deadline > horizon) continue;
         const missing = (a.problems?.length ?? 0) - submitted.filter((s: { studentId: unknown }) => String(s.studentId) === id).length;
         if (missing <= 0 || !(await firstTime(`deadline:${a._id}:${id}:${deadline.getTime()}`))) continue;
-        await notify([id], { type: "REMINDER", title: `Due soon: ${a.title}`, message: `${missing} ${missing === 1 ? "problem" : "problems"} left. Due ${deadline.toUTCString()}.`, link: `/assignments/${a._id}` });
+        await notify([id], { bulk: true, type: "REMINDER", title: `Due soon: ${a.title}`, message: `${missing} ${missing === 1 ? "problem" : "problems"} left. Due ${deadline.toUTCString()}.`, link: `/assignments/${a._id}` });
         sent += 1;
       }
     }
