@@ -1,6 +1,7 @@
 import { Logo } from "./logo";
 import Link from "next/link";
-import { Bell, KeyRound, LogOut } from "lucide-react";
+import { Bell } from "lucide-react";
+import { UserMenu } from "./user-menu";
 import type { SessionUser } from "@/lib/auth";
 import { MobileNav, NavLinks } from "./nav-links";
 
@@ -13,24 +14,21 @@ export function AppShell({ user, counts, children }: { user: SessionUser; counts
       <aside className="sidebar">
         <Link href="/dashboard" className="brand"><Logo />Cohortly</Link>
         <nav aria-label="Main"><NavLinks role={user.role} counts={counts} /></nav>
-        <div className="side-user">
-          <Link href="/profile" className="side-who" title="My profile">
-            <div className="avatar" aria-hidden="true">{user.name[0]}</div>
-            <div><strong>{user.name}</strong><br /><span>{user.role.toLowerCase()}</span></div>
-          </Link>
-          <div className="side-actions">
-            <Link href="/change-password" aria-label="Change password" title="Change password"><KeyRound size={17} /></Link>
-            <form action="/api/auth/logout" method="post">
-              <button aria-label="Sign out" title="Sign out" className="plain-button"><LogOut size={17} /></button>
-            </form>
-          </div>
-        </div>
       </aside>
       <header className="mobile-top">
         <Link href="/dashboard" className="brand"><Logo />Cohortly</Link>
+        <div className="mobile-top-actions">
         <Link href="/notifications" className="inbox" aria-label={counts.unread ? `Inbox, ${counts.unread} unread` : "Inbox"}>
           <Bell size={22} />{counts.unread > 0 && <span className="badge" aria-hidden="true">{counts.unread > 99 ? "99+" : counts.unread}</span>}
         </Link>
+        <UserMenu name={user.name} role={user.role} email={user.email} compact />
+        </div>
+      </header>
+      <header className="app-top">
+        <Link href="/notifications" className="inbox" aria-label={counts.unread ? `Inbox, ${counts.unread} unread` : "Inbox"} title="Inbox">
+          <Bell size={20} />{counts.unread > 0 && <span className="badge" aria-hidden="true">{counts.unread > 99 ? "99+" : counts.unread}</span>}
+        </Link>
+        <UserMenu name={user.name} role={user.role} email={user.email} />
       </header>
       <main className="main" id="main">{children}</main>
       <MobileNav role={user.role} counts={counts} name={user.name} />

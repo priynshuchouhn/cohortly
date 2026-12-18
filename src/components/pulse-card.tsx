@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import toast from "react-hot-toast";
 
 const SCALES = [
   { key: "difficulty", question: "How hard was this week?", low: "Easy", high: "Very hard" },

@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { toast } from "sonner";
+import toast from "react-hot-toast";
 
 /** Phone notifications through the free ntfy app: shows the person's private channel and how to subscribe to it. */
 export function NtfySetup({ initial, server, enabled }: { initial?: string; server: string; enabled: boolean }) {

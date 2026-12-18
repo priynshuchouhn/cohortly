@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Mail } from "lucide-react";
-import { toast } from "sonner";
+import toast from "react-hot-toast";
 
 /** Asked once on the home page: reminders by email are only sent to people who say yes. */
 export function ReminderAsk({ email }: { email: string }) {

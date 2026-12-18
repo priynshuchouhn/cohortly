@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Lightbulb } from "lucide-react";
-import { toast } from "sonner";
+import toast from "react-hot-toast";
 
 /** Hints for one problem, revealed one at a time. Each reveal is recorded so "solved" and "solved with help" differ. */
 export function HintLadder({ assignmentId, problemId, total, revealed: initial }: { assignmentId: string; problemId: string; total: number; revealed: string[] }) {

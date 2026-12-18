@@ -1,7 +1,7 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
-import { Toaster } from "sonner";
+import { Toasts } from "@/components/toasts";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 export const metadata: Metadata = {
@@ -11,4 +11,4 @@ export const metadata: Metadata = {
   icons: { icon: [{ url: "/brand/logo.svg", type: "image/svg+xml" }, { url: "/brand/logo-512.png", type: "image/png", sizes: "512x512" }], apple: "/pwa-icon/180" },
 };
 export const viewport: Viewport = { themeColor: "#0f766e", width: "device-width", initialScale: 1 };
-export default function RootLayout({ children }: { children: React.ReactNode }) { return <html lang="en" className={inter.variable}><body>{children}<Toaster richColors position="top-right" /></body></html>; }
+export default function RootLayout({ children }: { children: React.ReactNode }) { return <html lang="en" className={inter.variable}><body>{children}<Toasts /></body></html>; }

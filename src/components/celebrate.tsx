@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { toast } from "sonner";
+import toast from "react-hot-toast";
 
 const COLORS = ["#0f766e", "#f59e0b", "#2563eb", "#db2777", "#16a34a", "#7c3aed"];
 

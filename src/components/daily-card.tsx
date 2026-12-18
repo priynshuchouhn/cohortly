@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import toast from "react-hot-toast";
 import { CircleCheck, ExternalLink, Sparkles } from "lucide-react";
 import { confetti } from "./celebrate";
 

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import toast from "react-hot-toast";
 import { parseCsv } from "@/lib/csv";
 import { FileDrop } from "@/components/file-drop";
 

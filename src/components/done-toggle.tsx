@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
-import { toast } from "sonner";
+import toast from "react-hot-toast";
 
 /** A student's own tick on a note, video or practice question. */
 export function DoneToggle({ moduleId, item, done, title }: { moduleId: string; item: string; done: boolean; title: string }) {

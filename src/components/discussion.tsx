@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import toast from "react-hot-toast";
 import type { Thread } from "@/lib/engage";
 
 type Props = { targetType: "ASSIGNMENT" | "SESSION"; targetId: string; threads: Thread[]; canModerate: boolean };
