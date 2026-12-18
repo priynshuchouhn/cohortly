@@ -1,7 +1,7 @@
 /**
  * In a long-running Node server, scheduled work runs in-process: ended sessions are closed every
  * five minutes and LeetCode profiles are refreshed every six hours. On serverless hosts, where
- * timers do not survive, set SCHEDULER=off and call POST /api/cron from the platform's scheduler.
+ * timers do not survive, set SCHEDULER=off and call the two /api/cron endpoints externally.
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs" || process.env.SCHEDULER === "off" || !process.env.MONGODB_URI) return;
@@ -9,10 +9,11 @@ export async function register() {
   if (globals.cohortlyScheduler) return;
   globals.cohortlyScheduler = true;
 
-  const { runScheduledJobs } = await import("./lib/jobs");
-  const run = (leetcode: boolean) => runScheduledJobs({ leetcode }).catch(error => console.error("Scheduled jobs failed", error));
+  const { runMaintenanceJobs, runLeetcodeJob } = await import("./lib/jobs");
+  const maintain = () => runMaintenanceJobs().catch(error => console.error("Scheduled maintenance failed", error));
+  const syncLeetcode = () => runLeetcodeJob().catch(error => console.error("Scheduled LeetCode sync failed", error));
   const minute = 60_000;
-  setInterval(() => run(false), 5 * minute).unref();
-  setInterval(() => run(true), 6 * 60 * minute).unref();
-  setTimeout(() => run(false), 15_000).unref();
+  setInterval(maintain, 5 * minute).unref();
+  setInterval(syncLeetcode, 6 * 60 * minute).unref();
+  setTimeout(maintain, 15_000).unref();
 }

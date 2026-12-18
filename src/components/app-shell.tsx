@@ -1,3 +1,4 @@
+import { Logo } from "./logo";
 import Link from "next/link";
 import { Bell, KeyRound, LogOut } from "lucide-react";
 import type { SessionUser } from "@/lib/auth";
@@ -10,7 +11,7 @@ export function AppShell({ user, counts, children }: { user: SessionUser; counts
     <div className="shell">
       <a className="skip-link" href="#main">Skip to content</a>
       <aside className="sidebar">
-        <Link href="/dashboard" className="brand"><span className="brand-mark">C</span>Cohortly</Link>
+        <Link href="/dashboard" className="brand"><Logo />Cohortly</Link>
         <nav aria-label="Main"><NavLinks role={user.role} counts={counts} /></nav>
         <div className="side-user">
           <Link href="/profile" className="side-who" title="My profile">
@@ -26,7 +27,7 @@ export function AppShell({ user, counts, children }: { user: SessionUser; counts
         </div>
       </aside>
       <header className="mobile-top">
-        <Link href="/dashboard" className="brand"><span className="brand-mark">C</span>Cohortly</Link>
+        <Link href="/dashboard" className="brand"><Logo />Cohortly</Link>
         <Link href="/notifications" className="inbox" aria-label={counts.unread ? `Inbox, ${counts.unread} unread` : "Inbox"}>
           <Bell size={22} />{counts.unread > 0 && <span className="badge" aria-hidden="true">{counts.unread > 99 ? "99+" : counts.unread}</span>}
         </Link>

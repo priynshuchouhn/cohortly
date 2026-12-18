@@ -11,19 +11,30 @@ export async function closeEndedSessions() {
   return ended.length;
 }
 
-let running = false;
+let maintenanceRunning = false;
+let leetcodeRunning = false;
 
-/** Everything that should happen on a schedule. Safe to call repeatedly; overlapping runs are skipped. */
-export async function runScheduledJobs(options: { leetcode?: boolean } = { leetcode: true }) {
-  if (running) return { skipped: true as const };
-  running = true;
+/** Closes sessions and sends reminders. Overlapping maintenance runs are skipped. */
+export async function runMaintenanceJobs() {
+  if (maintenanceRunning) return { skipped: true as const };
+  maintenanceRunning = true;
   try {
     const sessionsClosed = await closeEndedSessions();
     const { sendReminders } = await import("./reminders");
     const reminders = await sendReminders();
-    const leetcode = options.leetcode ? await syncLeetcode({}) : undefined;
-    return { skipped: false as const, sessionsClosed, reminders, leetcode };
+    return { skipped: false as const, sessionsClosed, reminders };
   } finally {
-    running = false;
+    maintenanceRunning = false;
+  }
+}
+
+/** Refreshes connected LeetCode accounts. Overlapping synchronization runs are skipped. */
+export async function runLeetcodeJob() {
+  if (leetcodeRunning) return { skipped: true as const };
+  leetcodeRunning = true;
+  try {
+    return { skipped: false as const, leetcode: await syncLeetcode({}) };
+  } finally {
+    leetcodeRunning = false;
   }
 }

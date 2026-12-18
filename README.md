@@ -38,7 +38,7 @@ All seeded screens are development data. The app does not silently substitute fa
 - Attendance: `POST /api/attendance/token`, `mark`, `manual`
 - Submissions: `GET|POST /api/submissions`, `POST /api/submissions/:id/evaluate`, `GET /api/peer-reviews`, `POST|PATCH /api/peer-reviews/:id`
 - Files: `POST /api/uploads`, `GET /api/files/:id`
-- Other: `GET|POST /api/notifications`, `GET /api/export`, `POST /api/leetcode/sync`, `POST /api/cron`
+- Other: `GET|POST /api/notifications`, `GET /api/export`, `POST /api/leetcode/sync`, `POST /api/cron/maintenance`, `POST /api/cron/leetcode`
 
 ## Optional configuration
 
@@ -46,7 +46,7 @@ All of these are off until set; see `.env.example`.
 
 - **Google sign-in**: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`. Register `<NEXT_PUBLIC_APP_URL>/api/auth/google/callback` as the redirect URI. It signs in existing accounts by verified email and never creates one.
 - **Object storage**: uploads go to `./.data/uploads` (or `STORAGE_DIR`). Set `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` and, for non-AWS providers, `S3_ENDPOINT` to use a bucket instead.
-- **Scheduled jobs**: a long-running server closes ended sessions every five minutes and refreshes LeetCode profiles every six hours. On serverless hosts set `SCHEDULER=off`, set `CRON_SECRET`, and have the platform call `POST /api/cron` with `Authorization: Bearer <CRON_SECRET>`.
+- **Scheduled jobs**: a long-running server closes ended sessions every five minutes and refreshes LeetCode profiles every six hours. With an external scheduler, set `SCHEDULER=off` and send `Authorization: Bearer <CRON_SECRET>`. Call `POST /api/cron/maintenance` every five minutes for ended sessions and reminders; call `POST /api/cron/leetcode` every six hours for LeetCode synchronization.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for boundaries and security decisions. The attendance token endpoint creates a session/cohort-bound HMAC token valid for the institution's `attendanceTokenSeconds` (15 by default). Tokens are only issued and accepted from 15 minutes before a session starts until it ends; arrivals more than 10 minutes after the start are recorded as late. It is intentionally reusable by many enrolled students during that window; the attendance unique index prevents duplicate records.
 

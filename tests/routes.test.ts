@@ -444,9 +444,11 @@ describe("push notifications", () => {
 });
 
 describe("scheduled jobs endpoint", () => {
-  it("is closed unless a secret is configured", async () => {
-    const { POST } = await import("@/app/api/cron/route");
-    expect((await call(POST as never, { body: {} })).status).toBe(503);
+  it("keeps both jobs closed unless a secret is configured", async () => {
+    const maintenance = await import("@/app/api/cron/maintenance/route");
+    const leetcode = await import("@/app/api/cron/leetcode/route");
+    expect((await call(maintenance.POST as never, { body: {} })).status).toBe(503);
+    expect((await call(leetcode.POST as never, { body: {} })).status).toBe(503);
   });
 });
 

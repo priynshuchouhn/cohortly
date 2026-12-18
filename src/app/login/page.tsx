@@ -1,3 +1,4 @@
+import { Logo } from "@/components/logo";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
 import { LoginForm } from "@/components/login-form";
@@ -19,7 +20,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
   return (
     <main className="login-page">
       <section className="login-art">
-        <div className="brand"><span className="brand-mark">C</span>Cohortly</div>
+        <div className="brand"><Logo inverse />Cohortly</div>
         <div>
           <h1>Every learner, moving with the cohort.</h1>
           <p>Plan DSA sessions, verify real progress, run attendance, and spot who needs support—without stitching together five different tools.</p>
