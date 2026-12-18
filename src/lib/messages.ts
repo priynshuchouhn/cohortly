@@ -1,7 +1,7 @@
 import { Types } from "mongoose";
 import { connectDb } from "./db";
 import { HttpError, forbidden } from "./http";
-import { Cohort, DirectMessage, User } from "./models";
+import { Cohort, DirectMessage, Notification, User } from "./models";
 import { notify } from "./notify";
 import { staffCohortIds } from "./services";
 import type { SessionUser } from "./auth";
@@ -9,6 +9,8 @@ import type { SessionUser } from "./auth";
 export type Contact = { id: string; name: string; role: string; note?: string };
 export type Thread = Contact & { last: string; lastAt: string; lastMine: boolean; unread: number };
 export type Note = { id: string; body: string; mine: boolean; at: string };
+/** How far the other person has got: every note of mine up to these times has reached them, or been read. */
+export type Marks = { deliveredTo: string | null; readTo: string | null };
 
 const first = (name: string) => name.split(" ")[0];
 
@@ -44,16 +46,27 @@ export async function sendMessage(user: SessionUser, to: string, body: string) {
   const alreadyWaiting = await DirectMessage.exists({ ...key, fromId: user.id, readAt: null });
   const note = await DirectMessage.create({ institutionId: user.institutionId, ...key, fromId: user.id, body });
   if (!alreadyWaiting) await notify([other.id], { type: "MESSAGE", title: `${first(user.name)} sent you a message`, message: body.length > 160 ? `${body.slice(0, 157)}…` : body, link: `/messages/${user.id}` });
-  return { id: String(note._id) };
+  return { id: String(note._id), at: (note.createdAt as Date).toISOString() };
 }
 
 /** A conversation, oldest first. Opening it marks the other person's notes as read. */
-export async function thread(user: SessionUser, otherId: string): Promise<{ other: Contact; notes: Note[] }> {
+export async function thread(user: SessionUser, otherId: string, since?: string | null): Promise<{ other: Contact; notes: Note[]; marks: Marks }> {
   if (!Types.ObjectId.isValid(otherId)) throw new HttpError(404, "Conversation not found");
   const { other, key } = await pair(user, otherId);
-  const notes = await DirectMessage.find(key).sort({ createdAt: 1 }).limit(500).lean();
-  await DirectMessage.updateMany({ ...key, fromId: otherId, readAt: null }, { readAt: new Date() });
-  return { other, notes: notes.map((n: { _id: unknown; body: string; fromId: unknown; createdAt: Date }) => ({ id: String(n._id), body: n.body, mine: String(n.fromId) === user.id, at: n.createdAt.toISOString() })) };
+  // An open conversation asks only for what arrived after the last note it has.
+  const after = since ? new Date(since) : null;
+  const notes = await DirectMessage.find({ ...key, ...(after && !Number.isNaN(after.getTime()) ? { createdAt: { $gt: after } } : {}) }).sort({ createdAt: 1 }).limit(500).lean();
+  const now = new Date();
+  await Promise.all([
+    DirectMessage.updateMany({ ...key, fromId: otherId, readAt: null }, { readAt: now }),
+    DirectMessage.updateMany({ ...key, fromId: otherId, deliveredAt: null }, { deliveredAt: now }),
+    // They are reading the conversation, so its "sent you a message" notice is dealt with too.
+    Notification.updateMany({ userId: user.id, type: "MESSAGE", link: `/messages/${otherId}`, readAt: null }, { readAt: now }),
+  ]);
+  const newest = (extra: Record<string, unknown>) => DirectMessage.findOne({ ...key, fromId: user.id, ...extra }).sort({ createdAt: -1 }).select("createdAt").lean() as Promise<{ createdAt: Date } | null>;
+  const [reached, read] = await Promise.all([newest({ $or: [{ deliveredAt: { $ne: null } }, { readAt: { $ne: null } }] }), newest({ readAt: { $ne: null } })]);
+  const marks = { deliveredTo: reached?.createdAt.toISOString() ?? null, readTo: read?.createdAt.toISOString() ?? null };
+  return { other, marks, notes: notes.map((n: { _id: unknown; body: string; fromId: unknown; createdAt: Date }) => ({ id: String(n._id), body: n.body, mine: String(n.fromId) === user.id, at: n.createdAt.toISOString() })) };
 }
 
 const mine = (user: SessionUser) => (user.role === "STUDENT" ? { studentId: new Types.ObjectId(user.id) } : { staffId: new Types.ObjectId(user.id) });
@@ -75,6 +88,15 @@ export async function threads(user: SessionUser): Promise<Thread[]> {
     const p = byId.get(String(r._id));
     return p ? [{ id: String(r._id), name: p.name, role: p.role, last: r.last, lastAt: r.lastAt.toISOString(), lastMine: String(r.lastFrom) === user.id, unread: r.unread }] : [];
   });
+}
+
+/**
+ * Records that this person's device has now received everything sent to them. Called whenever
+ * one of their pages loads or checks for news, which is what "delivered" means to the sender.
+ */
+export async function markDelivered(user: SessionUser) {
+  await connectDb();
+  await DirectMessage.updateMany({ institutionId: user.institutionId, ...(user.role === "STUDENT" ? { studentId: user.id } : { staffId: user.id }), fromId: { $ne: user.id }, deliveredAt: null }, { deliveredAt: new Date() });
 }
 
 /** How many notes are waiting for this person, for the menu. */

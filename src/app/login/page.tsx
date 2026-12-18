@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Check } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
@@ -23,15 +24,19 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
       <section className="login-art">
         <Link className="brand" href="/"><Logo inverse />Cohortly</Link>
         <div>
-          <h1>Every learner, moving with the cohort.</h1>
-          <p>Plan DSA sessions, verify real progress, run attendance, and spot who needs support—without stitching together five different tools.</p>
+          <h1>Your cohort, in one place.</h1>
+          <ul className="login-points">
+            <li><Check size={18} aria-hidden="true" />See what to work on today, and what is due next.</li>
+            <li><Check size={18} aria-hidden="true" />Check in to class by scanning the code in the room.</li>
+            <li><Check size={18} aria-hidden="true" />Get your instructor&apos;s feedback on every solution.</li>
+          </ul>
         </div>
-        <div className="login-proof"><span>Curriculum-led</span><span>Instructor verified</span><span>Built for institutions</span></div>
+        <p className="login-foot">Have a join code from your instructor? <Link href="/register">Create an account</Link> first.</p>
       </section>
       <section className="login-card">
         <div className="form-wrap">
-          <h2>Welcome back</h2>
-          <p>Use your institution account to continue.</p>
+          <h2>Sign in</h2>
+          <p>Use the email address your college added, or the one you registered with.</p>
           {error && <div className="error" role="alert" style={{ marginBottom: 14 }}>{error}</div>}
           <LoginForm demo={demo} />
           {googleConfig() && (

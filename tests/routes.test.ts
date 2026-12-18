@@ -1363,6 +1363,51 @@ describe("messages, office hours and search", () => {
     expect(await Notification.countDocuments({ userId: w.ids.sam, type: "MESSAGE" })).toBe(1);
   });
 
+  it("gives an open conversation only what is new, and keeps the bell count current", async () => {
+    await settle();
+    const { POST } = await import("@/app/api/messages/route");
+    const one = (await import("@/app/api/messages/[id]/route")).GET;
+    const live = (await import("@/app/api/live/route")).GET;
+    const { Notification } = await import("@/lib/models");
+    // The student has the conversation open and has seen everything so far.
+    const seen = (await call(one, { as: w.tokens.sam, id: w.ids.teacher })).data.notes;
+    const since = seen.at(-1).at;
+    // Opening it also dealt with the "sent you a message" notice.
+    expect(await Notification.countDocuments({ userId: w.ids.sam, type: "MESSAGE", readAt: null })).toBe(0);
+    expect((await call(one, { as: w.tokens.sam, id: w.ids.teacher, query: { since } })).data.notes).toHaveLength(0);
+    const before = (await call(live, { as: w.tokens.sam })).data;
+    const sent = await call(POST, { as: w.tokens.teacher, body: { to: w.ids.sam, body: "Did the base case work?" } });
+    expect(sent.data.at).toEqual(expect.any(String));
+    // A page that is open elsewhere learns about it from the counts.
+    const after = (await call(live, { as: w.tokens.sam })).data;
+    expect(after.messages).toBe(before.messages + 1);
+    expect(after.unread).toBe(before.unread + 1);
+    expect(after.latest).toMatchObject({ link: `/messages/${w.ids.teacher}` });
+    // The open conversation gets just the new note, and reading it clears both counts again.
+    const fresh = (await call(one, { as: w.tokens.sam, id: w.ids.teacher, query: { since } })).data.notes;
+    expect(fresh.map((n: { body: string }) => n.body)).toEqual(["Did the base case work?"]);
+    expect((await call(live, { as: w.tokens.sam })).data).toMatchObject({ messages: before.messages, unread: before.unread });
+    expect((await call(live, {})).status).toBe(401);
+  });
+
+  it("tells the sender when a message was delivered and when it was read", async () => {
+    await settle();
+    const { POST } = await import("@/app/api/messages/route");
+    const one = (await import("@/app/api/messages/[id]/route")).GET;
+    const live = (await import("@/app/api/live/route")).GET;
+    const sent = (await call(POST, { as: w.tokens.sam, body: { to: w.ids.teacher, body: "It worked, thank you" } })).data;
+    const marks = async () => (await call(one, { as: w.tokens.sam, id: w.ids.teacher, query: { since: sent.at } })).data.marks;
+    // Sent only: the instructor has not been online since.
+    expect((await marks()).deliveredTo < sent.at || (await marks()).deliveredTo === null).toBe(true);
+    // Any page of theirs checking for news counts as delivered, but not as read.
+    await call(live, { as: w.tokens.teacher });
+    expect(await marks()).toMatchObject({ deliveredTo: sent.at });
+    expect((await marks()).readTo).not.toBe(sent.at);
+    // Opening the conversation is what marks it read.
+    await call(one, { as: w.tokens.teacher, id: w.ids.sam });
+    expect(await marks()).toEqual({ deliveredTo: sent.at, readTo: sent.at });
+  });
+
   it("lets a student book one free slot, and only with their own instructor", async () => {
     await settle();
     const { GET, POST } = await import("@/app/api/office-hours/route");

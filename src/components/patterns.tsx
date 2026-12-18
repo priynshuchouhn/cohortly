@@ -6,11 +6,11 @@ export function PatternTable({ rows, own = false }: { rows: PatternRow[]; own?: 
   const weakest = rows.find(r => r.approved < r.assigned);
   return (
     <section className="panel" style={{ marginBottom: 16 }}>
-      <div className="panel-head"><h2>Patterns</h2>{weakest && <span className="metric-note">{own ? "Practise next" : "Weakest"}: <b>{weakest.tag}</b></span>}</div>
+      <div className="panel-head"><h2>Patterns</h2>{weakest && <span className="metric-note">{own ? "Practise next" : "Weakest"}: <b className="pat-name">{weakest.tag}</b></span>}</div>
       <ul className="bar-list">
         {rows.map(r => (
           <li key={r.tag}>
-            <span>{r.tag}</span>
+            <span className="pat-name">{r.tag}</span>
             <span className="track" role="img" aria-label={`${r.approved} of ${r.assigned} approved`}><i style={{ width: `${(r.approved / r.assigned) * 100}%` }} /></span>
             <b>{r.approved}/{r.assigned}</b>
           </li>

@@ -4,6 +4,7 @@ import { Bell, Search } from "lucide-react";
 import { UserMenu } from "./user-menu";
 import type { SessionUser } from "@/lib/auth";
 import { MobileNav, NavLinks } from "./nav-links";
+import { LiveRefresh } from "./live-refresh";
 
 type Counts = { unread: number; review: number; messages: number };
 
@@ -11,6 +12,7 @@ export function AppShell({ user, counts, children }: { user: SessionUser; counts
   return (
     <div className="shell">
       <a className="skip-link" href="#main">Skip to content</a>
+      <LiveRefresh counts={counts} />
       <aside className="sidebar">
         <Link href="/dashboard" className="brand"><Logo />Cohortly</Link>
         <nav aria-label="Main"><NavLinks role={user.role} counts={counts} /></nav>

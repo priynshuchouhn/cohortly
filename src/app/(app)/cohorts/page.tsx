@@ -42,9 +42,9 @@ export default async function Cohorts() {
             {cohorts.map(c => (
               <tr key={String(c._id)}>
                 <td><strong><Link className="row-link" href={`/cohorts/${c._id}`}>{c.name}</Link></strong><br /><span className="metric-note">{c.code}</span></td>
-                <td>{courses.find(k => String(k._id) === String(c.courseId))?.name ?? courses[0]?.name}</td>
-                <td>{date(c.startDate)} – {date(c.endDate)}</td>
-                <td>{(c.instructorIds ?? []).map(i => i.name).filter(Boolean).join(", ") || "—"}</td>
+                <td className="roomy">{courses.find(k => String(k._id) === String(c.courseId))?.name ?? courses[0]?.name}</td>
+                <td className="nowrap">{date(c.startDate)} – {date(c.endDate)}</td>
+                <td className="nowrap">{(c.instructorIds ?? []).map(i => i.name).filter(Boolean).join(", ") || "—"}</td>
                 <td>{students(c)}</td>
                 <td>{waiting(c) ? <Link className="pill amber" href={`/cohorts/${c._id}#requests`}>{waiting(c)} waiting</Link> : "—"}</td>
                 <td><span className={`pill ${c.status === "ACTIVE" ? "" : "grey"}`}>{c.status.toLowerCase()}</span></td>

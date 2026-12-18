@@ -18,7 +18,7 @@ export default async function Notifications() {
   return (
     <>
       <PageHeader title="Inbox" subtitle={unread ? `${unread} unread` : "You are all caught up"} />
-      <InboxList items={rows.map(r => ({ id: String(r._id), title: r.title || "Notification", message: r.message || undefined, link: r.link || undefined, type: r.type, read: Boolean(r.readAt), at: new Date(r.createdAt).toISOString() }))} />
+      <InboxList key={`${rows[0]?._id ?? "none"}:${rows.length}:${unread}`} items={rows.map(r => ({ id: String(r._id), title: r.title || "Notification", message: r.message || undefined, link: r.link || undefined, type: r.type, read: Boolean(r.readAt), at: new Date(r.createdAt).toISOString() }))} />
     </>
   );
 }

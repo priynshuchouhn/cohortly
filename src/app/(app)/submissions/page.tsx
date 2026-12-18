@@ -9,6 +9,9 @@ import { pageOf, submissionFilter } from "@/lib/listing";
 import { staffCohortIds, submissionScope } from "@/lib/services";
 
 import { StatusPill } from "@/components/status-pill";
+// Stored in capitals; shown the way people write them.
+const LANGUAGE: Record<string, string> = { PYTHON: "Python", JAVASCRIPT: "JavaScript", TYPESCRIPT: "TypeScript", JAVA: "Java", CPP: "C++", C: "C", GO: "Go", RUST: "Rust", CSHARP: "C#", KOTLIN: "Kotlin", SWIFT: "Swift", TEXT: "Written answer" };
+
 export const dynamic = "force-dynamic";
 
 type Row = { _id: unknown; late?: boolean; language: string; status: string; versions: unknown[]; evaluation?: { marks?: number }; similarityFlags?: unknown[]; assignmentId?: { title?: string }; studentId?: { name?: string } };
@@ -80,7 +83,7 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
               <tr key={String(s._id)}>
                 <td><Link className="row-link" href={`/submissions/${s._id}`}>{s.assignmentId?.title || "Assignment"}</Link></td>
                 {!student && <td>{s.studentId?.name}{s.similarityFlags?.length ? <> <span className="pill amber">similar to {s.similarityFlags.length}</span></> : null}</td>}
-                <td>{s.language}</td>
+                <td>{LANGUAGE[s.language] ?? s.language}</td>
                 <td>{s.versions.length}</td>
                 <td><StatusPill status={s.status} />{s.late && <> <span className="pill grey">late</span></>}</td>
                 <td>{typeof s.evaluation?.marks === "number" ? `${s.evaluation.marks}/100` : "—"}</td>

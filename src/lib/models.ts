@@ -147,7 +147,7 @@ export type Role = "ADMIN" | "INSTRUCTOR" | "STUDENT";
 export type Id = Types.ObjectId;
 
 // A private note between one student and one member of staff. A conversation is the pair, not a document of its own.
-const DirectMessageSchema = new Schema({ institutionId: oid("Institution"), studentId: oid("User"), staffId: oid("User"), fromId: oid("User"), body: { type: String, required: true }, readAt: Date }, opts);
+const DirectMessageSchema = new Schema({ institutionId: oid("Institution"), studentId: oid("User"), staffId: oid("User"), fromId: oid("User"), body: { type: String, required: true }, readAt: Date, deliveredAt: Date }, opts);
 DirectMessageSchema.index({ studentId: 1, staffId: 1, createdAt: 1 });
 export const DirectMessage = models.DirectMessage || model("DirectMessage", DirectMessageSchema);
 

@@ -31,7 +31,7 @@ export function LoginForm({ demo }: { demo: boolean }) {
       {error && <div className="error" role="alert">{error}</div>}
       <label className="field"><span>Email address<b className="req" aria-hidden="true">*</b></span><input name="email" type="email" autoComplete="username" defaultValue={demo ? "admin@cohortly.dev" : ""} required /></label>
       <label className="field"><span>Password<b className="req" aria-hidden="true">*</b></span><input name="password" type="password" autoComplete="current-password" defaultValue={demo ? "Cohortly@123" : ""} minLength={8} required /></label>
-      <button className="button" disabled={busy}>{busy ? "Signing in…" : "Sign in to workspace"}</button>
+      <button className="button" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
       <a className="link" href="/forgot-password" style={{ justifySelf: "start", fontSize: 14 }}>Forgot your password?</a>
     </form>
   );

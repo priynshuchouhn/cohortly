@@ -5,10 +5,7 @@ import { Logo } from "@/components/logo";
 import { JoinCohort } from "@/components/join-cohort";
 import { pendingJoin } from "@/lib/join";
 import { AppShell } from "@/components/app-shell";
-import { connectDb } from "@/lib/db";
-import { unreadMessages } from "@/lib/messages";
-import { Notification, Submission } from "@/lib/models";
-import { REVIEWABLE, submissionScope } from "@/lib/services";
+import { menuCounts } from "@/lib/counts";
 
 export default async function Layout({ children }: { children: React.ReactNode }) {
   const user = await currentUser();
@@ -29,13 +26,5 @@ export default async function Layout({ children }: { children: React.ReactNode }
       </main>
     );
   }
-  await connectDb();
-  const staff = user.role !== "STUDENT";
-  const [unread, review, messages] = await Promise.all([
-    Notification.countDocuments({ userId: user.id, readAt: null }),
-    // Staff see how much is waiting for them right in the menu.
-    staff ? submissionScope(user).then(scope => Submission.countDocuments({ ...scope, status: { $in: REVIEWABLE } })) : 0,
-    unreadMessages(user),
-  ]);
-  return <AppShell user={user} counts={{ unread, review, messages }}>{children}</AppShell>;
+  return <AppShell user={user} counts={await menuCounts(user)}>{children}</AppShell>;
 }

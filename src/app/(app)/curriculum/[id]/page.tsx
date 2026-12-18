@@ -276,8 +276,8 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
                   <div>
                     {q.url ? <TrackedLink className="row-link" moduleId={id} item={`practice:${q._id}`} label={q.title} href={q.url}>{q.title} <ExternalLink size={13} aria-hidden="true" /></TrackedLink> : <strong>{q.title}</strong>}
                     <span className={`pill ${tone(q.difficulty)}`} style={{ marginTop: 6 }}>{(q.difficulty ?? "EASY").toLowerCase()}</span>
+                    {openedBy(`practice:${q._id}`)}
                   </div>
-                  {openedBy(`practice:${q._id}`)}
                   {tick(`practice:${q._id}`, q.title)}
                   {!student && remove("PRACTICE", q._id, q.title)}
                 </div>
