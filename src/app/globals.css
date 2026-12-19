@@ -221,6 +221,11 @@ img, video { max-width: 100%; }
 .filters input[type=search] { flex: 1 1 220px; }
 .filters .check { padding: 0 4px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+/* What has been chosen in a picker, each with a button to take it off. */
+.picked { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; padding: 0; }
+.picked li { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line-strong); background: var(--surface); border-radius: 999px; padding: 4px 6px 4px 12px; font-size: 13px; font-weight: 600; }
+.picked button { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+.picked button:hover { background: var(--line); color: var(--ink); }
 .chips a { border: 1px solid var(--line-strong); background: var(--surface); border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 600; }
 .chips a:hover { border-color: var(--muted); }
 .chips a.active { background: var(--ink); color: #fff; border-color: var(--ink); }
@@ -332,7 +337,10 @@ button.line-no:hover, button.line-no:focus-visible { color: #fff; background: va
 
 /* Attendance */
 .qr-stage { display: grid; justify-items: center; gap: 14px; text-align: center; }
-.qr-stage img { width: min(420px, 80vw); height: auto; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; background: #fff; }
+.qr-stage img { width: min(420px, 80vw); height: auto; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; background: #fff; image-rendering: pixelated; }
+/* Full screen for a projector or a big room: the code takes all the height it can. */
+.qr-stage.full { position: fixed; inset: 0; z-index: 1000; background: #fff; align-content: center; padding: 20px; overflow: auto; }
+.qr-stage.full img { width: min(calc(100vh - 150px), 94vw); border: 0; padding: 0; }
 .scanner { display: grid; justify-items: center; gap: 14px; max-width: 520px; margin: 0 auto; text-align: center; padding: 28px 22px; }
 .scanner h2 { font-size: 19px; }
 .scanner .button { min-width: 180px; }
@@ -356,7 +364,7 @@ button.line-no:hover, button.line-no:focus-visible { color: #fff; background: va
 .form-wrap > p { color: var(--muted); margin: 0 0 26px; }
 .form-wrap .button { width: 100%; min-height: 44px; }
 .demo-box { margin-top: 22px; padding: 14px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--line); font-size: 13px; color: var(--muted); line-height: 1.7; }
-.google { display: flex; width: 100%; }
+.google { display: flex; width: 100%; justify-content: center; align-items: center; gap: 10px; }
 
 /* --------------------------------------------------------------- responsive */
 

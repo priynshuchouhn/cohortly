@@ -6,6 +6,7 @@ import type { SessionUser } from "./auth";
 import { HttpError, forbidden, notFound } from "./http";
 import { audit } from "./audit";
 import { objectStore } from "./storage";
+import { requireManagedSession } from "./manage";
 
 /** Removes stored files and their records. A file that is already gone never blocks the deletion. */
 async function removeUploads(query: Record<string, unknown>) {
@@ -248,4 +249,27 @@ export async function deleteCourse(admin: SessionUser, id: string) {
   await course.deleteOne();
   await audit(admin, { action: "course.delete", targetType: "Course", targetId: course._id, summary: `Deleted course "${course.name}" with ${count(modules.length, "module")} and ${count(problems.length, "daily problem")}` });
   return { deleted: true, modules: modules.length, problems: problems.length };
+}
+
+/**
+ * Permanently removes a session with its attendance, absence requests, feedback, discussion and uploaded resources.
+ * Unlike cancelling, nothing is kept: students' attendance figures no longer count this class.
+ */
+export async function deleteSession(user: SessionUser, id: string) {
+  const session = await requireManagedSession(user, id);
+  const institutionId = user.institutionId;
+  const files = (session.resources as { kind?: string; url: string }[]).filter(r => r.kind === "FILE").map(r => r.url.split("/").pop());
+  const attendance = await Attendance.countDocuments({ sessionId: id });
+  await Promise.all([
+    Attendance.deleteMany({ sessionId: id }),
+    SessionFeedback.deleteMany({ sessionId: id }),
+    Absence.deleteMany({ institutionId, sessionId: id }),
+    Post.deleteMany({ institutionId, targetType: "SESSION", targetId: id }),
+    // Notifications about the session would lead nowhere once it is gone.
+    Notification.deleteMany({ link: `/sessions/${id}` }),
+    removeUploads({ institutionId, _id: { $in: files } }),
+  ]);
+  await session.deleteOne();
+  await audit(user, { action: "session.delete", targetType: "Session", targetId: session._id, summary: `Deleted session "${session.title}" with ${count(attendance, "attendance record")}` });
+  return { deleted: true };
 }

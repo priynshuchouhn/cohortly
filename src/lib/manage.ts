@@ -220,6 +220,8 @@ export async function updateCohort(admin: SessionUser, id: string, input: z.infe
     const valid = await User.countDocuments({ _id: { $in: input.instructorIds }, institutionId: admin.institutionId, role: "INSTRUCTOR" });
     if (valid !== new Set(input.instructorIds).size) throw new HttpError(400, "Every instructor must belong to your institution");
     cohort.instructorIds = input.instructorIds;
+    // The list being saved is the whole truth: an instructor left off it who had this as their own cohort is unlinked there too.
+    await User.updateMany({ institutionId: admin.institutionId, role: "INSTRUCTOR", cohortId: cohort._id, _id: { $nin: input.instructorIds } }, { $unset: { cohortId: 1 } });
   }
   if (input.courseId) cohort.courseId = (await requireCourse(admin.institutionId, input.courseId))._id;
   for (const key of ["name", "code", "startDate", "endDate", "status", "messagesOff", "officeHoursOff"] as const) if (input[key] !== undefined) cohort.set(key, input[key]);

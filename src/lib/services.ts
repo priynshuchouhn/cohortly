@@ -30,6 +30,21 @@ export async function staffCohortIds(user: SessionUser): Promise<string[] | null
   return [...ids];
 }
 
+type Teacher = { _id: unknown; name?: string; email?: string };
+/**
+ * An instructor teaches a cohort when the cohort lists them, or when it is the cohort set on their own account.
+ * This adds the second kind to each cohort's instructors, so both show wherever a cohort's instructors are listed.
+ */
+export async function withAccountInstructors<T extends { _id: unknown; instructorIds?: Teacher[] }>(institutionId: string, cohorts: T[]) {
+  const own: (Teacher & { cohortId: unknown })[] = await User.find({ institutionId, role: "INSTRUCTOR", cohortId: { $in: cohorts.map(c => c._id) } }).select("name email cohortId").sort({ name: 1 }).lean();
+  for (const cohort of cohorts) {
+    const listed = new Set((cohort.instructorIds ?? []).map(i => String(i._id)));
+    const extra = own.filter(u => String(u.cohortId) === String(cohort._id) && !listed.has(String(u._id))).map(u => ({ _id: u._id, name: u.name, email: u.email }));
+    cohort.instructorIds = [...(cohort.instructorIds ?? []), ...extra];
+  }
+  return cohorts;
+}
+
 /** Which submissions a user may see or act on. */
 export async function submissionScope(user: SessionUser): Promise<Query> {
   const scope: Query = { institutionId: user.institutionId };

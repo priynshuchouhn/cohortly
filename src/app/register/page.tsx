@@ -5,6 +5,7 @@ import { Logo } from "@/components/logo";
 import { RegisterForm } from "@/components/register-form";
 import { currentUser } from "@/lib/auth";
 import { googleConfig } from "@/lib/google";
+import { GoogleIcon } from "@/components/google-icon";
 
 export const metadata: Metadata = { title: "Create an account — Cohortly" };
 export const dynamic = "force-dynamic";
@@ -30,7 +31,7 @@ export default async function Register() {
             <>
               <div className="divider">or</div>
               {/* A full navigation to a route handler that redirects to Google, so not a client-side Link. */}
-              <a className="button secondary google" href="/api/auth/google">Continue with Google</a>
+              <a className="button secondary google" href="/api/auth/google"><GoogleIcon />Continue with Google</a>
             </>
           )}
           <p className="login-join">Already have an account? <Link className="link" href="/login">Sign in</Link></p>

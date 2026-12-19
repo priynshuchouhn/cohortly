@@ -9,7 +9,7 @@ import { connectDb } from "@/lib/db";
 import { listCourses } from "@/lib/courses";
 import { listJoinRequests } from "@/lib/join";
 import { Cohort, User } from "@/lib/models";
-import { staffCohortIds } from "@/lib/services";
+import { staffCohortIds, withAccountInstructors } from "@/lib/services";
 
 export const dynamic = "force-dynamic";
 const date = (d?: Date) => (d ? format(new Date(d), "d MMM yyyy") : "—");
@@ -30,6 +30,7 @@ export default async function Cohorts() {
     User.aggregate([{ $match: { institutionId: new Types.ObjectId(me.institutionId), role: "STUDENT" } }, { $group: { _id: "$cohortId", n: { $sum: 1 } } }]) as Promise<{ _id: unknown; n: number }[]>,
     listJoinRequests(me) as Promise<{ cohortId?: { _id: unknown } }[]>,
   ]);
+  await withAccountInstructors(me.institutionId, cohorts);
   const students = (c: CohortRow) => counts.find(x => String(x._id) === String(c._id))?.n ?? 0;
   const waiting = (c: CohortRow) => requests.filter(r => String(r.cohortId?._id) === String(c._id)).length;
   return (

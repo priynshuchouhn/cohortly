@@ -697,6 +697,56 @@ describe("course deletion", () => {
   });
 });
 
+describe("session deletion", () => {
+  it("removes a session with what was recorded against it, for its own instructor or an admin", async () => {
+    const { Attendance, Post, Session, SessionFeedback } = await import("@/lib/models");
+    const { DELETE } = await import("@/app/api/sessions/[id]/route");
+    const make = async () => {
+      const s = await Session.create({ institutionId: w.institutionId, cohortId: w.alpha._id, instructorId: w.ids.teacher, title: "Throwaway class", startsAt: hours(-3), endsAt: hours(-2) });
+      await Attendance.create({ sessionId: s._id, studentId: w.ids.sam, status: "PRESENT" });
+      await SessionFeedback.create({ institutionId: w.institutionId, cohortId: w.alpha._id, sessionId: s._id, studentId: w.ids.sam, rating: 3 });
+      await Post.create({ institutionId: w.institutionId, cohortId: w.alpha._id, targetType: "SESSION", targetId: s._id, authorId: w.ids.sam, body: "A question" });
+      return id(s);
+    };
+    const first = await make();
+    expect((await call(DELETE, { as: w.tokens.sam, id: first, method: "DELETE" })).status).toBe(403);
+    // Another cohort's instructor and another institution cannot reach it.
+    expect((await call(DELETE, { as: w.tokens.betaTeacher, id: first, method: "DELETE" })).status).toBe(404);
+    expect((await call(DELETE, { as: w.tokens.outsider, id: first, method: "DELETE" })).status).toBe(404);
+    expect((await call(DELETE, { as: w.tokens.teacher, id: first, method: "DELETE" })).data).toEqual({ deleted: true });
+    expect(await Session.exists({ _id: first })).toBeNull();
+    expect(await Attendance.countDocuments({ sessionId: first })).toBe(0);
+    expect(await SessionFeedback.countDocuments({ sessionId: first })).toBe(0);
+    expect(await Post.countDocuments({ targetId: first })).toBe(0);
+    expect((await call(DELETE, { as: w.tokens.admin, id: await make(), method: "DELETE" })).status).toBe(200);
+  });
+});
+
+describe("cohort instructors", () => {
+  it("shows an instructor assigned on their own account, and unlinks them when the cohort's list leaves them off", async () => {
+    const { Cohort, User } = await import("@/lib/models");
+    const { withAccountInstructors } = await import("@/lib/services");
+    const { PATCH } = await import("@/app/api/cohorts/[id]/route");
+    const cohort = await Cohort.create({ institutionId: w.institutionId, name: "Account-taught", code: "ACCT1", startDate: new Date(), endDate: hours(24) });
+    const own = await User.create({ institutionId: w.institutionId, name: "Asha Account", email: "asha.account@example.com", passwordHash: "x", role: "INSTRUCTOR", status: "ACTIVE", cohortId: cohort._id });
+    const names = async () => {
+      const [row] = await withAccountInstructors(w.institutionId, [await Cohort.findById(cohort._id).populate("instructorIds", "name email").lean()]);
+      return row.instructorIds.map((i: { name: string }) => i.name);
+    };
+    // The cohort's own list is empty, yet she teaches it through her account.
+    expect(await names()).toEqual(["Asha Account"]);
+    // Listing her on the cohort as well does not show her twice.
+    await call(PATCH, { as: w.tokens.admin, id: id(cohort), method: "PATCH", body: { instructorIds: [id(own)] } });
+    expect(await names()).toEqual(["Asha Account"]);
+    // Saving a list without her removes her from the cohort altogether.
+    expect((await call(PATCH, { as: w.tokens.admin, id: id(cohort), method: "PATCH", body: { instructorIds: [w.ids.teacher] } })).status).toBe(200);
+    expect((await User.findById(own._id).lean()).cohortId).toBeUndefined();
+    expect((await names()).length).toBe(1);
+    expect(await names()).not.toContain("Asha Account");
+    await Promise.all([cohort.deleteOne(), own.deleteOne()]);
+  });
+});
+
 describe("pdf notes", () => {
   it("serves PDFs so this site can show them in a frame, and keeps other files sandboxed", async () => {
     const { Upload } = await import("@/lib/models");

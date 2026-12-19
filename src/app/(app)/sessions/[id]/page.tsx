@@ -89,6 +89,9 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
             {manage && session.status === "CANCELLED" && (
               <ActionButton action={`/api/sessions/${id}`} method="PATCH" body={{ status: "SCHEDULED" }} label="Restore session" success="Session restored" />
             )}
+            {manage && (
+              <ActionButton action={`/api/sessions/${id}`} method="DELETE" label="Delete session" className="button secondary danger" confirm={`Delete "${session.title}" with its attendance, feedback and discussion? This cannot be undone. To keep the records, cancel the session instead.`} success="Session deleted" redirectTo="/calendar" />
+            )}
           </>
         }
       />

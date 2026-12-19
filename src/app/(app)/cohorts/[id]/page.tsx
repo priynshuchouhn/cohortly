@@ -12,7 +12,7 @@ import { listCourses } from "@/lib/courses";
 import { listJoinRequests, showCode } from "@/lib/join";
 import { Cohort, User } from "@/lib/models";
 import { cohortContents } from "@/lib/remove";
-import { staffCohortIds } from "@/lib/services";
+import { staffCohortIds, withAccountInstructors } from "@/lib/services";
 import { objectId } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +30,7 @@ export default async function CohortDetail({ params }: { params: Promise<{ id: s
   if (mine && !mine.includes(id)) notFound();
   const cohort = await Cohort.findOne({ _id: id, institutionId: me.institutionId }).populate("instructorIds", "name email").lean() as (Omit<CohortRow, "instructorIds"> & { instructorIds?: { _id: unknown; name?: string; email?: string }[] }) | null;
   if (!cohort) notFound();
+  await withAccountInstructors(me.institutionId, [cohort]);
   const flags = cohort as { messagesOff?: boolean; officeHoursOff?: boolean };
   const [courses, instructors, students, contents, requests] = await Promise.all([
     listCourses(me.institutionId),

@@ -1,6 +1,7 @@
 import { Modal } from "@/components/modal";
 import { NameAndShortCode, ShortCodeInput } from "@/components/short-code-field";
 import { ApiForm } from "@/components/api-form";
+import { InstructorPicker } from "@/components/instructor-picker";
 
 type Option = { _id: unknown; name?: string };
 export type CohortRow = { _id: unknown; name: string; code: string; status: string; courseId?: unknown; startDate?: Date; endDate?: Date; instructorIds?: Option[]; joinCode?: string; joinOpen?: boolean };
@@ -9,15 +10,7 @@ export type PersonRow = { _id: unknown; name: string; email: string; role: strin
 const day = (d?: Date) => (d ? new Date(d).toISOString().slice(0, 10) : undefined);
 const Req = () => <b className="req" aria-hidden="true">*</b>;
 
-function InstructorPicker({ instructors, selected }: { instructors: Option[]; selected?: string[] }) {
-  return (
-    <label className="field">Instructors <span className="optional">hold Ctrl or Cmd to pick several</span>
-      <select name="instructorIds" multiple size={Math.min(5, Math.max(2, instructors.length))} defaultValue={selected}>
-        {instructors.map(i => <option key={String(i._id)} value={String(i._id)}>{i.name}</option>)}
-      </select>
-    </label>
-  );
-}
+const options = (people: Option[]) => people.map(p => ({ id: String(p._id), name: p.name ?? "" }));
 
 /** Admins choose the instructors; an instructor who creates a cohort teaches it. */
 export function NewCohort({ courses, instructors, admin }: { courses: Option[]; instructors: Option[]; admin: boolean }) {
@@ -30,7 +23,7 @@ export function NewCohort({ courses, instructors, admin }: { courses: Option[]; 
           <label className="field"><span>Starts<Req /></span><input name="startDate" type="date" required /></label>
           <label className="field"><span>Ends<Req /></span><input name="endDate" type="date" required /></label>
         </div>
-        {admin ? <InstructorPicker instructors={instructors} /> : <p className="prose" style={{ margin: 0 }}>You will be the instructor of this cohort. Students join it with a join code that is created for you.</p>}
+        {admin ? <InstructorPicker instructors={options(instructors)} /> : <p className="prose" style={{ margin: 0 }}>You will be the instructor of this cohort. Students join it with a join code that is created for you.</p>}
       </ApiForm>
     </Modal>
   );
@@ -52,7 +45,7 @@ export function EditCohort({ cohort: c, courses, instructors, admin, link }: { c
           <label className="field">Starts<input name="startDate" type="date" defaultValue={day(c.startDate)} /></label>
           <label className="field">Ends<input name="endDate" type="date" defaultValue={day(c.endDate)} /></label>
         </div>
-        {admin && <InstructorPicker instructors={instructors} selected={(c.instructorIds ?? []).map(i => String(i._id))} />}
+        {admin && <InstructorPicker instructors={options(instructors)} selected={(c.instructorIds ?? []).map(i => String(i._id))} />}
       </ApiForm>
     </Modal>
   );

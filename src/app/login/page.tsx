@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
 import { LoginForm } from "@/components/login-form";
 import { googleConfig } from "@/lib/google";
+import { GoogleIcon } from "@/components/google-icon";
 
 const ERRORS: Record<string, string> = {
   google_unavailable: "Google sign-in is not set up for this workspace.",
@@ -43,7 +44,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
             <>
               <div className="divider">or</div>
               {/* A full navigation to a route handler that redirects to Google, so not a client-side Link. */}
-              <a className="button secondary google" href="/api/auth/google">Continue with Google</a>
+              <a className="button secondary google" href="/api/auth/google"><GoogleIcon />Continue with Google</a>
             </>
           )}
           <p className="login-join">New here? <Link className="link" href="/register">Create an account</Link></p>
