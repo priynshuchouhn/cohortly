@@ -22,6 +22,13 @@ export default async function SheetPage({ params }: { params: Promise<{ id: stri
   const total = sheet.problems.length;
   const done = sheet.problems.filter(p => p.done).length;
   const action = `/api/sheets/${id}`;
+  // Ready-made sheets carry a topic on each problem; those are shown under topic headings, in the order they first appear.
+  const groups: { topic: string; problems: ((typeof sheet.problems)[number] & { n: number })[] }[] = [];
+  sheet.problems.forEach((p, i) => {
+    const topic = p.topic ?? "";
+    const group = groups.find(g => g.topic === topic) ?? groups[groups.push({ topic, problems: [] }) - 1];
+    group.problems.push({ ...p, n: i + 1 });
+  });
   return (
     <div className="dash module-page session-page sheet-page">
       <header className={`module-hero${sheet.status === "DRAFT" ? " cancelled" : ""}`}>
@@ -75,19 +82,24 @@ export default async function SheetPage({ params }: { params: Promise<{ id: stri
         {total === 0
           ? <div className="empty"><h2>No problems on this sheet yet</h2><p>{student ? "Your instructor is still putting it together." : "Use Add problems and paste them in, one per line."}</p></div>
           : (
-            <ol className="sheet-problems">
-              {sheet.problems.map((p, i) => (
-                <li key={p.id} className={p.done ? "done" : undefined}>
-                  {student ? <SheetTick sheetId={id} problemId={p.id} done={Boolean(p.done)} title={p.title} /> : <span className="sheet-number" aria-hidden="true">{i + 1}</span>}
-                  <span className="sheet-problem-name">
-                    {p.url ? <a className="row-link" href={p.url} target="_blank" rel="noopener noreferrer">{p.title} <ExternalLink size={13} aria-hidden="true" /><span className="sr-only">(opens in a new tab)</span></a> : <strong>{p.title}</strong>}
-                  </span>
-                  <span className={`pill ${tone(p.difficulty)}`}>{p.difficulty.toLowerCase()}</span>
-                  {!student && <span className="metric-note sheet-solved">{p.solvedBy} solved</span>}
-                  {!student && <ActionButton action={action} method="PATCH" body={{ removeProblem: p.id }} label="Remove" className="plain-button link" success="Removed" confirm={`Remove "${p.title}" from this sheet?`} />}
-                </li>
-              ))}
-            </ol>
+            groups.map(group => (
+              <div key={group.topic || "all"} className="sheet-group">
+                {group.topic && <h3 className="sheet-topic">{group.topic}<span>{student ? `${group.problems.filter(p => p.done).length}/${group.problems.length}` : group.problems.length}</span></h3>}
+                <ol className="sheet-problems">
+                  {group.problems.map(p => (
+                    <li key={p.id} className={p.done ? "done" : undefined}>
+                      {student ? <SheetTick sheetId={id} problemId={p.id} done={Boolean(p.done)} title={p.title} /> : <span className="sheet-number" aria-hidden="true">{p.n}</span>}
+                      <span className="sheet-problem-name">
+                        {p.url ? <a className="row-link" href={p.url} target="_blank" rel="noopener noreferrer">{p.title} <ExternalLink size={13} aria-hidden="true" /><span className="sr-only">(opens in a new tab)</span></a> : <strong>{p.title}</strong>}
+                      </span>
+                      <span className={`pill ${tone(p.difficulty)}`}>{p.difficulty.toLowerCase()}</span>
+                      {!student && <span className="metric-note sheet-solved">{p.solvedBy} solved</span>}
+                      {!student && <ActionButton action={action} method="PATCH" body={{ removeProblem: p.id }} label="Remove" className="plain-button link" success="Removed" confirm={`Remove "${p.title}" from this sheet?`} />}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))
           )}
         {student && total > 0 && <p className="metric-note" style={{ margin: "12px 0 0" }}>Ticks are your own record. They do not count toward marks or the leaderboard.</p>}
       </section>

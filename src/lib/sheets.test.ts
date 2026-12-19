@@ -24,3 +24,21 @@ describe("parseProblems", () => {
     expect(skipped).toBe(2);
   });
 });
+
+import { presetProblems } from "./sheet-presets";
+
+describe("ready-made sheets", () => {
+  it("has 75 and 150 distinct problems, every one with a topic and a link", () => {
+    for (const [key, size] of [["blind75", 75], ["neetcode150", 150]] as const) {
+      const problems = presetProblems(key);
+      expect(problems).toHaveLength(size);
+      expect(new Set(problems.map(p => p.url)).size).toBe(size);
+      expect(problems.every(p => p.title && p.topic && /^https:\/\//.test(p.url) && ["EASY", "MEDIUM", "HARD"].includes(p.difficulty))).toBe(true);
+    }
+  });
+
+  it("keeps Blind 75 inside NeetCode 150", () => {
+    const all = new Set(presetProblems("neetcode150").map(p => p.url));
+    expect(presetProblems("blind75").every(p => all.has(p.url))).toBe(true);
+  });
+});

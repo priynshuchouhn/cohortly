@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowRight, CircleCheck, EyeOff, ListChecks, NotebookText, Users } from "lucide-react";
+import { ArrowRight, CircleCheck, EyeOff, ListChecks, NotebookText, Sparkles, Users } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Modal } from "@/components/modal";
 import { ApiForm } from "@/components/api-form";
 import { currentUser } from "@/lib/auth";
+import { ActionButton } from "@/components/action-button";
 import { listSheets } from "@/lib/sheets";
+import { PRESETS, PRESET_KEYS, presetProblems } from "@/lib/sheet-presets";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +22,22 @@ export default async function SheetsPage() {
     <>
       <PageHeader title="Problem sheets" subtitle={student ? "Curated lists by company and topic. Tick problems off as you solve them." : "Curated lists by company or topic that students tick through at their own pace."}
         action={!student && (
+          <>
+          <Modal label={<><Sparkles size={16} aria-hidden="true" />Ready-made sheets</>} title="Ready-made sheets" secondary>
+            <p className="metric-note" style={{ margin: "0 0 14px" }}>Well-known interview lists, grouped by topic. Adding one shows it to students straight away; you can edit or unpublish it afterwards.</p>
+            <ul className="preset-list">
+              {PRESET_KEYS.map(key => {
+                const have = sheets.some(s => s.title === PRESETS[key].title);
+                return (
+                  <li key={key}>
+                    <span className="head-icon" aria-hidden="true"><NotebookText /></span>
+                    <span className="preset-text"><strong>{PRESETS[key].title}</strong><span className="metric-note">{presetProblems(key).length} problems. {PRESETS[key].description}</span></span>
+                    {have ? <span className="pill">Added</span> : <ActionButton action="/api/sheets" body={{ preset: key }} label="Add" className="button small" success={`${PRESETS[key].title} added`} />}
+                  </li>
+                );
+              })}
+            </ul>
+          </Modal>
           <Modal label="New sheet" title="New problem sheet">
             <ApiForm action="/api/sheets" submitLabel="Create sheet" success="Sheet created">
               <label className="field"><span>Title<Req /></span><input name="title" required minLength={2} maxLength={80} placeholder="Amazon: arrays and strings" /></label>
@@ -33,9 +51,10 @@ export default async function SheetsPage() {
               </label>
             </ApiForm>
           </Modal>
+          </>
         )} />
       {sheets.length === 0
-        ? <div className="panel"><div className="empty"><h2>No problem sheets yet</h2><p>{student ? "Your instructors have not shared a sheet yet." : "Create one and paste in the problems, one per line."}</p></div></div>
+        ? <div className="panel"><div className="empty"><h2>No problem sheets yet</h2><p>{student ? "Your instructors have not shared a sheet yet." : "Add a ready-made sheet such as Blind 75, or create one and paste in the problems."}</p></div></div>
         : (
           <>
           <ul className="stat-strip" aria-label="Summary">

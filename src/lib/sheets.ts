@@ -5,9 +5,10 @@ import { connectDb } from "./db";
 import { HttpError, forbidden, notFound } from "./http";
 import { Sheet, SheetDone, User } from "./models";
 import type { SessionUser } from "./auth";
+import { PRESETS, PRESET_KEYS, presetProblems, type PresetKey } from "./sheet-presets";
 
 export type Level = "EASY" | "MEDIUM" | "HARD";
-export type SheetProblem = { id: string; title: string; url?: string; difficulty: Level; done?: boolean; solvedBy?: number };
+export type SheetProblem = { id: string; title: string; url?: string; topic?: string; difficulty: Level; done?: boolean; solvedBy?: number };
 export type SheetCard = { id: string; title: string; tag?: string; description?: string; status: "DRAFT" | "PUBLISHED"; total: number; easy: number; medium: number; hard: number; done: number; started: number };
 
 const text = (max: number) => z.string().trim().max(max).nullable().optional();
@@ -55,7 +56,7 @@ export function parseProblems(input: string): { problems: { title: string; url?:
 }
 
 const staff = (user: SessionUser) => user.role !== "STUDENT";
-type Doc = { _id: unknown; title: string; tag?: string; description?: string; status: "DRAFT" | "PUBLISHED"; problems: { _id: unknown; title: string; url?: string; difficulty?: Level }[] };
+type Doc = { _id: unknown; title: string; tag?: string; description?: string; status: "DRAFT" | "PUBLISHED"; problems: { _id: unknown; title: string; url?: string; topic?: string; difficulty?: Level }[] };
 
 /** Sheets this person can open, newest first: students see published ones with their own progress. */
 export async function listSheets(user: SessionUser): Promise<SheetCard[]> {
@@ -84,7 +85,7 @@ export async function getSheet(user: SessionUser, id: string) {
   const ticks: { userId: unknown; problemId: unknown }[] = await SheetDone.find(staff(user) ? { sheetId: id } : { sheetId: id, userId: user.id }).select("userId problemId").lean();
   const by = new Map<string, number>();
   for (const t of ticks) by.set(String(t.problemId), (by.get(String(t.problemId)) ?? 0) + 1);
-  const problems: SheetProblem[] = sheet.problems.map(p => ({ id: String(p._id), title: p.title, url: p.url || undefined, difficulty: p.difficulty ?? "MEDIUM", ...(staff(user) ? { solvedBy: by.get(String(p._id)) ?? 0 } : { done: by.has(String(p._id)) }) }));
+  const problems: SheetProblem[] = sheet.problems.map(p => ({ id: String(p._id), title: p.title, url: p.url || undefined, topic: p.topic || undefined, difficulty: p.difficulty ?? "MEDIUM", ...(staff(user) ? { solvedBy: by.get(String(p._id)) ?? 0 } : { done: by.has(String(p._id)) }) }));
   const students = staff(user) ? await User.countDocuments({ institutionId: user.institutionId, role: "STUDENT", status: "ACTIVE", cohortId: { $ne: null } }) : 0;
   return { id: String(sheet._id), title: sheet.title, tag: sheet.tag || undefined, description: sheet.description || undefined, status: sheet.status, problems, students, started: new Set(ticks.map(t => String(t.userId))).size };
 }
@@ -97,6 +98,20 @@ export async function createSheet(user: SessionUser, input: z.infer<typeof sheet
   const sheet = await Sheet.create({ institutionId: user.institutionId, createdBy: user.id, title: input.title, tag: input.tag || undefined, description: input.description || undefined, status: input.status, problems });
   await audit(user, { action: "sheet.create", targetType: "Sheet", summary: `Created problem sheet "${input.title}" with ${problems.length} problems` });
   return { id: String(sheet._id), added: problems.length, skipped };
+}
+
+export const presetSchema = z.object({ preset: z.enum(PRESET_KEYS as [PresetKey, ...PresetKey[]]) });
+
+/** Adds a ready-made sheet (Blind 75 or NeetCode 150) with its problems grouped by topic. */
+export async function createPresetSheet(user: SessionUser, key: PresetKey) {
+  if (!staff(user)) throw forbidden();
+  await connectDb();
+  const preset = PRESETS[key];
+  if (await Sheet.exists({ institutionId: user.institutionId, title: preset.title })) throw new HttpError(409, `You already have a sheet called "${preset.title}"`);
+  const problems = presetProblems(key);
+  const sheet = await Sheet.create({ institutionId: user.institutionId, createdBy: user.id, ...preset, status: "PUBLISHED", problems });
+  await audit(user, { action: "sheet.create", targetType: "Sheet", summary: `Added the ready-made sheet "${preset.title}" with ${problems.length} problems` });
+  return { id: String(sheet._id), added: problems.length, skipped: 0 };
 }
 
 export async function updateSheet(user: SessionUser, id: string, input: z.infer<typeof sheetPatchSchema>) {

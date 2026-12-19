@@ -145,7 +145,7 @@ const SessionFeedbackSchema = new Schema({ institutionId: oid("Institution"), co
 SessionFeedbackSchema.index({ sessionId: 1, studentId: 1 }, { unique: true });
 export const SessionFeedback = models.SessionFeedback || model("SessionFeedback", SessionFeedbackSchema);
 // A curated list of problems ("Amazon arrays") that students tick through at their own pace.
-const SheetSchema = new Schema({ institutionId: oid("Institution"), title: { type: String, required: true }, tag: String, description: String, status: { type: String, enum: ["DRAFT", "PUBLISHED"], default: "PUBLISHED" }, createdBy: oid("User"), problems: [{ title: { type: String, required: true }, url: String, difficulty: { type: String, enum: ["EASY", "MEDIUM", "HARD"], default: "MEDIUM" } }] }, opts);
+const SheetSchema = new Schema({ institutionId: oid("Institution"), title: { type: String, required: true }, tag: String, description: String, status: { type: String, enum: ["DRAFT", "PUBLISHED"], default: "PUBLISHED" }, createdBy: oid("User"), problems: [{ title: { type: String, required: true }, url: String, topic: String, difficulty: { type: String, enum: ["EASY", "MEDIUM", "HARD"], default: "MEDIUM" } }] }, opts);
 SheetSchema.index({ institutionId: 1, createdAt: -1 });
 export const Sheet = models.Sheet || model("Sheet", SheetSchema);
 const SheetDoneSchema = new Schema({ institutionId: oid("Institution"), sheetId: oid("Sheet"), userId: oid("User"), problemId: { type: Schema.Types.ObjectId, required: true } }, opts);
