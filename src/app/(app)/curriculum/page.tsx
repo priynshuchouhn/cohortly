@@ -10,7 +10,7 @@ import { Module, Practice } from "@/lib/models";
 import { courseFor, listCourses, type CourseRow } from "@/lib/courses";
 import { BulkUpload } from "@/components/bulk-upload";
 import { ModuleOrder } from "@/components/module-order";
-import { BulkRemove } from "@/components/bulk-remove";
+import { BulkModules } from "@/components/bulk-modules";
 import { learningPath } from "@/lib/path";
 import { ActionButton } from "@/components/action-button";
 import { eligibility } from "@/lib/services";
@@ -114,8 +114,8 @@ export default async function Curriculum({ searchParams }: { searchParams: Promi
             <Modal label="Upload curriculum" title={`Upload curriculum for ${course.name}`} secondary><BulkUpload kind="curriculum" courseId={courseId} /></Modal>
             <Modal label="Upload modules" title={`Upload modules for ${course.name}`} secondary><BulkUpload kind="modules" courseId={courseId} /></Modal>
             {modules.length > 0 && (
-              <Modal label="Bulk delete" title={`Delete from ${course.name}`} secondary>
-                <BulkRemove modules={modules.map(m => ({ id: String(m._id), name: m.name, order: m.order, draft: m.status === "DRAFT", items: (m.notes?.length ?? 0) + (m.videos?.length ?? 0) + (m.practice?.length ?? 0) }))} />
+              <Modal label="Bulk action" title={`Bulk action: ${course.name}`} secondary>
+                <BulkModules modules={modules.map(m => ({ id: String(m._id), name: m.name, order: m.order, draft: m.status === "DRAFT", items: (m.notes?.length ?? 0) + (m.videos?.length ?? 0) + (m.practice?.length ?? 0) }))} />
               </Modal>
             )}
             <Modal label="Add module" title="Add module">

@@ -647,6 +647,14 @@ describe("bulk module removal", () => {
     // Another institution's staff reach none of these modules.
     expect((await call(POST, { as: w.tokens.outsider, body: { what: "modules", ids: [a, b, c] } })).data).toMatchObject({ done: 0 });
 
+    // Drafting and publishing touch only the modules that are not already in that state.
+    const status = async () => (await Module.find({ courseId: course }).sort({ order: 1 }).lean()).map((m: { status: string }) => m.status);
+    expect((await call(POST, { as: w.tokens.teacher, body: { what: "draft", ids: [a, c] } })).data).toMatchObject({ what: "draft", done: 2 });
+    expect(await status()).toEqual(["DRAFT", "PUBLISHED", "DRAFT"]);
+    expect((await call(POST, { as: w.tokens.sam, body: { what: "publish", ids: [a] } })).status).toBe(403);
+    expect((await call(POST, { as: w.tokens.teacher, body: { what: "publish", ids: [a, b, c] } })).data).toMatchObject({ what: "publish", done: 2 });
+    expect(await status()).toEqual(["PUBLISHED", "PUBLISHED", "PUBLISHED"]);
+
     const emptied = await call(POST, { as: w.tokens.teacher, body: { what: "contents", ids: [a] } });
     expect(emptied.data).toEqual({ what: "contents", done: 1, items: 2, skipped: [] });
     expect(await LearnDone.countDocuments({ moduleId: a })).toBe(0);

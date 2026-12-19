@@ -136,7 +136,7 @@ export async function deleteCohort(admin: SessionUser, id: string) {
   return { deleted: true, ...contents };
 }
 
-type ModuleDoc = { _id: unknown; name: string; notes: unknown[]; videos: unknown[]; practice: unknown[]; set(values: Record<string, unknown>): void; save(): Promise<unknown>; deleteOne(): Promise<unknown> };
+type ModuleDoc = { _id: unknown; name: string; status?: string; notes: unknown[]; videos: unknown[]; practice: unknown[]; set(values: Record<string, unknown>): void; save(): Promise<unknown>; deleteOne(): Promise<unknown> };
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const itemsIn = (m: ModuleDoc) => m.notes.length + m.videos.length + m.practice.length;
 
@@ -186,15 +186,26 @@ export async function deleteModule(user: SessionUser, id: string) {
 }
 
 /**
- * Deletes several modules at once, or only empties them of their notes, videos and practice questions.
+ * One action on several modules at once: publish them, move them to draft, delete them,
+ * or only empty them of their notes, videos and practice questions.
  * A module that work is built on is never deleted here: it is skipped and named, and the rest go ahead.
  */
-export async function bulkModules(user: SessionUser, input: { ids: string[]; what: "modules" | "contents" }) {
+export async function bulkModules(user: SessionUser, input: { ids: string[]; what: "publish" | "draft" | "modules" | "contents" }) {
   if (user.role === "STUDENT") throw forbidden();
   await connectDb();
   const found: ModuleDoc[] = await Module.find({ _id: { $in: input.ids }, institutionId: user.institutionId }).sort({ order: 1 });
   const skipped: { name: string; reason: string }[] = [];
   let done = 0, items = 0;
+  if (input.what === "publish" || input.what === "draft") {
+    const status = input.what === "publish" ? "PUBLISHED" : "DRAFT";
+    // Modules already in that state are left alone and not counted.
+    const changing = found.filter(m => (m.status ?? "PUBLISHED") !== status);
+    if (changing.length) {
+      await Module.updateMany({ _id: { $in: changing.map(m => m._id) }, institutionId: user.institutionId }, { status });
+      await audit(user, { action: `module.${input.what}`, targetType: "Module", targetId: changing[0]._id as never, summary: `${status === "PUBLISHED" ? "Published" : "Moved to draft"} ${count(changing.length, "module")}: ${changing.map(m => m.name).join(", ")}`.slice(0, 500) });
+    }
+    return { what: input.what, done: changing.length, items: 0, skipped };
+  }
   for (const item of found) {
     const inside = itemsIn(item);
     if (input.what === "modules") {

@@ -92,8 +92,8 @@ export const moduleSchema = z.object({
 });
 export const modulePatchSchema = moduleSchema.partial();
 /** Every module of one course, in the order they should now run. */
-/** Several modules to delete, or to empty of their notes, videos and practice questions. */
-export const moduleBulkSchema = z.object({ ids: z.array(objectId).min(1).max(999), what: z.enum(["modules", "contents"]) });
+/** Several modules to publish, move to draft, delete, or empty of their notes, videos and practice questions. */
+export const moduleBulkSchema = z.object({ ids: z.array(objectId).min(1).max(999), what: z.enum(["publish", "draft", "modules", "contents"]) });
 export const moduleOrderSchema = z.object({ courseId: objectId.optional(), ids: z.array(objectId).min(1).max(999) });
 
 const problemSchema = z.object({
