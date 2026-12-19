@@ -37,12 +37,16 @@ export default async function Assignments() {
     Cohort.find(cohortIds ? { ...institution, _id: { $in: cohortIds } } : institution).select("name").sort({ name: 1 }).lean(),
     listCourses(me.institutionId).then(async courses => (await Module.find(institution).select("name courseId").sort({ courseId: 1, order: 1 }).lean()).map((m: { _id: unknown; name: string; courseId?: unknown }) => ({ _id: m._id, name: courses.length > 1 ? `${m.name} (${courses.find(c => String(c._id) === String(m.courseId))?.name ?? "course"})` : m.name }))),
   ]);
-  const [assignments, submissions, modules] = await Promise.all([
+  const [assignmentsAll, submissions, modules] = await Promise.all([
     Assignment.find(query).populate("moduleId", "name").populate("cohortId", "name").sort({ deadline: 1 }).lean() as Promise<Row[]>,
     Submission.find(await submissionScope(me)).select("assignmentId problemId status").lean() as Promise<Mine[]>,
     student ? eligibility(me.id, me.institutionId) : [],
   ]);
   const unlocked = new Set(modules.filter((m: { unlocked: boolean }) => m.unlocked).map((m: { _id: unknown }) => String(m._id)));
+  // Students see work for the modules open to them and for the next locked one only.
+  const nextLocked = modules.find((m: { unlocked: boolean }) => !m.unlocked) as { _id: unknown } | undefined;
+  const visible = student ? assignmentsAll.filter(a => !a.moduleId?._id || unlocked.has(String(a.moduleId._id)) || String(a.moduleId._id) === String(nextLocked?._id)) : assignmentsAll;
+  const assignments = visible;
   const now = new Date();
   const settings = await getSettings(me.institutionId);
   const openCount = assignments.filter(a => { const w = student ? submissionWindow(a, me.id, settings.lateSubmissionDays) : null; return w ? w.open : !(a.deadline && new Date(a.deadline) < now); }).length;

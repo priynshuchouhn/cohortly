@@ -2,7 +2,7 @@ import { z } from "zod";
 import { Types } from "mongoose";
 import { connectDb } from "./db";
 import { HttpError, forbidden, notFound } from "./http";
-import { Assignment, StudyFocus, StudyTask } from "./models";
+import { Assignment, StudyFocus, StudyTask, Submission } from "./models";
 import { learningPath } from "./path";
 import type { SessionUser } from "./auth";
 
@@ -35,11 +35,19 @@ export async function studyPicks(user: SessionUser): Promise<{ assignments: Pick
   student(user);
   await connectDb();
   if (!user.cohortId) return { assignments: [], notes: [] };
-  const [assignments, path] = await Promise.all([
-    Assignment.find({ institutionId: user.institutionId, cohortId: user.cohortId }).select("title").sort({ deadline: -1 }).limit(50).lean() as Promise<{ _id: unknown; title: string }[]>,
+  const [assignments, path, approved] = await Promise.all([
+    Assignment.find({ institutionId: user.institutionId, cohortId: user.cohortId }).select("title moduleId problems._id").sort({ deadline: -1 }).limit(100).lean() as Promise<{ _id: unknown; title: string; moduleId?: unknown; problems?: { _id: unknown }[] }[]>,
     learningPath(user),
+    Submission.find({ studentId: user.id, status: "APPROVED" }).select("assignmentId problemId").lean() as Promise<{ assignmentId: unknown; problemId: unknown }[]>,
   ]);
-  return { assignments: assignments.map(a => ({ id: String(a._id), title: a.title })), notes: path.modules.map(m => ({ id: m.id, title: m.name })) };
+  // Only work that is open to this student and not finished yet is worth a focus block.
+  const open = new Set(path.modules.filter(m => m.unlocked).map(m => m.id));
+  const solved = new Set(approved.map(s => `${s.assignmentId}:${s.problemId}`));
+  const unfinished = (a: { _id: unknown; problems?: { _id: unknown }[] }) => !a.problems?.length || a.problems.some(p => !solved.has(`${a._id}:${p._id}`));
+  return {
+    assignments: assignments.filter(a => open.has(String(a.moduleId)) && unfinished(a)).map(a => ({ id: String(a._id), title: a.title })),
+    notes: path.modules.filter(m => m.unlocked && !m.complete).map(m => ({ id: m.id, title: m.name })),
+  };
 }
 
 /** The board: everything not done, plus what was finished in the last two weeks. */

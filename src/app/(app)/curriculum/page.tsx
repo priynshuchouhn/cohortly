@@ -69,7 +69,11 @@ export default async function Curriculum({ searchParams }: { searchParams: Promi
   const path = student ? await learningPath(me) : null;
   const learnt = (moduleId: unknown) => path?.modules.find(p => p.id === String(moduleId));
   const nextOrder = modules.reduce((max, m) => Math.max(max, m.order), 0) + 1;
-  const cards = modules.map(m => {
+  // Students see the modules open to them and the next locked one, not the whole road ahead.
+  const firstLocked = modules.findIndex(m => m.unlocked === false);
+  const shown = student && firstLocked >= 0 ? modules.slice(0, firstLocked + 1) : modules;
+  const later = modules.length - shown.length;
+  const cards = shown.map(m => {
     const target = Math.max(1, m.minimumVerified ?? 1);
     const verified = m.verified ?? 0;
     const state = m.status === "DRAFT" ? "draft" : m.unlocked === false ? "locked" : m.complete ? "complete" : "active";
@@ -175,7 +179,7 @@ export default async function Curriculum({ searchParams }: { searchParams: Promi
         </ul>
       )}
       {modules.length === 0 && <div className="panel empty">No modules have been published yet.</div>}
-      {student ? <div className="grid module-grid">{cards.map(c => c.node)}</div> : <div className="module-grid"><ModuleOrder courseId={courseId} items={cards} /></div>}
+      {student ? <><div className="grid module-grid">{cards.map(c => c.node)}</div>{later > 0 && <p className="metric-note" style={{ margin: "14px 0 0" }}>{later} more {later === 1 ? "module opens" : "modules open"} as you finish the ones above.</p>}</> : <div className="module-grid"><ModuleOrder courseId={courseId} items={cards} /></div>}
       {admin && (
         <section className="panel" style={{ marginTop: 16 }}>
           <div className="panel-head">
