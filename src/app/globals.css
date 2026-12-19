@@ -1226,3 +1226,12 @@ td.roomy { min-width: 190px; }
 /* Icon in front of an action button's label */
 .action-label { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
 .action-label svg { flex: none; width: 15px; height: 15px; }
+
+/* Modules a member of staff can drag into a new order. */
+.reorder-item { position: relative; display: flex; min-width: 0; }
+.reorder-item > .panel { flex: 1; }
+.reorder-item.dragging { opacity: .45; }
+.reorder-handle { position: absolute; top: 1px; left: 50%; transform: translateX(-50%); display: grid; place-items: center; width: 36px; height: 18px; border-radius: 6px; color: var(--muted); cursor: grab; }
+.reorder-handle:hover, .reorder-handle:focus-visible { background: var(--line); }
+.reorder-handle:active { cursor: grabbing; }
+.reorder-handle[aria-disabled="true"] { opacity: .4; cursor: progress; }

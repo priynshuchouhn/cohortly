@@ -1,7 +1,7 @@
 import { connectDb } from "./db";
 import { DirectMessage, OfficeSlot,
   Absence, Activity, Announcement, Assignment, Attendance, Cohort, CohortRequest, DailySolve, HintUse, LearnDone, Mistake, MockRound,
-  Notification, PeerReview, Post, Pulse, Quiz, QuizAttempt, Revision, Session, Submission, Upload, User, SessionFeedback, SheetDone, StudyFocus, StudyTask } from "./models";
+  Module, Notification, PeerReview, Post, Pulse, Quiz, QuizAttempt, Revision, Session, Submission, Upload, User, SessionFeedback, SheetDone, StudyFocus, StudyTask } from "./models";
 import type { SessionUser } from "./auth";
 import { HttpError, forbidden, notFound } from "./http";
 import { audit } from "./audit";
@@ -134,4 +134,34 @@ export async function deleteCohort(admin: SessionUser, id: string) {
   await cohort.deleteOne();
   await audit(admin, { action: "cohort.delete", targetType: "Cohort", targetId: cohort._id, summary: `Deleted cohort "${cohort.name}" with ${contents.sessions} sessions, ${contents.assignments} assignments and ${contents.submissions} submissions; ${contents.students} students left without a cohort` });
   return { deleted: true, ...contents };
+}
+
+/**
+ * Permanently removes a module with its notes, videos and practice questions, the files uploaded as its notes,
+ * and what students ticked off or opened in it. A module that assignments or sessions are built on is refused,
+ * so no student's work or attendance loses its place in the curriculum.
+ */
+export async function deleteModule(user: SessionUser, id: string) {
+  if (user.role === "STUDENT") throw forbidden();
+  await connectDb();
+  const scope = { institutionId: user.institutionId, moduleId: id };
+  const item = await Module.findOne({ _id: id, institutionId: user.institutionId });
+  if (!item) throw notFound("Module");
+  const [assignments, sessions] = await Promise.all([Assignment.countDocuments(scope), Session.countDocuments(scope)]);
+  if (assignments || sessions) {
+    const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+    const used = [assignments && count(assignments, "assignment"), sessions && count(sessions, "session")].filter(Boolean).join(" and ");
+    throw new HttpError(409, `This module is used by ${used}. Move or delete those first, or set the module to draft to hide it.`);
+  }
+  await Promise.all([
+    LearnDone.deleteMany(scope),
+    // Activity keys a module view by the module's id and an opened item by "<module id>:<item>".
+    Activity.deleteMany({ institutionId: user.institutionId, type: { $in: ["MODULE_VIEW", "MATERIAL_OPEN"] }, refId: new RegExp(`^${id}(:|$)`) }),
+    Quiz.updateMany(scope, { $unset: { moduleId: 1 } }),
+    StudyTask.updateMany({ institutionId: user.institutionId, kind: "NOTES", refId: id }, { $unset: { refId: 1 } }),
+    removeUploads(scope),
+  ]);
+  await item.deleteOne();
+  await audit(user, { action: "module.delete", targetType: "Module", targetId: item._id, summary: `Deleted module "${item.name}" with ${item.notes.length} notes, ${item.videos.length} videos and ${item.practice.length} practice questions` });
+  return { deleted: true };
 }

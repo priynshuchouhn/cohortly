@@ -9,6 +9,7 @@ import { connectDb } from "@/lib/db";
 import { Module, Practice } from "@/lib/models";
 import { courseFor, listCourses, type CourseRow } from "@/lib/courses";
 import { BulkUpload } from "@/components/bulk-upload";
+import { ModuleOrder } from "@/components/module-order";
 import { learningPath } from "@/lib/path";
 import { ActionButton } from "@/components/action-button";
 import { eligibility } from "@/lib/services";
@@ -67,6 +68,41 @@ export default async function Curriculum({ searchParams }: { searchParams: Promi
   const path = student ? await learningPath(me) : null;
   const learnt = (moduleId: unknown) => path?.modules.find(p => p.id === String(moduleId));
   const nextOrder = modules.reduce((max, m) => Math.max(max, m.order), 0) + 1;
+  const cards = modules.map(m => {
+    const target = Math.max(1, m.minimumVerified ?? 1);
+    const verified = m.verified ?? 0;
+    return {
+      id: String(m._id), name: m.name, node: (
+        <article className="panel module-card" key={String(m._id)} style={{ opacity: m.unlocked === false ? 0.8 : 1 }}>
+          <div className="panel-head">
+            <span className="actions"><span className="pill">Module {m.order}</span>{m.status === "DRAFT" && <span className="pill grey">draft</span>}</span>
+            {m.unlocked === false ? <LockKeyhole size={18} aria-label="Locked" /> : m.complete ? <CircleCheck size={20} color="#14805d" aria-label="Complete" /> : null}
+            {admin && (
+              <Modal label="Edit" title={`Edit ${m.name}`} link>
+                <ApiForm action={`/api/modules/${m._id}`} method="PATCH" submitLabel="Save changes" success="Module updated"><ModuleFields module={m} /></ApiForm>
+              </Modal>
+            )}
+          </div>
+          <h2><Link className="row-link" href={`/curriculum/${m._id}`}>{m.name}</Link></h2>
+          <p style={{ color: "var(--muted)", fontSize: 13, lineHeight: 1.6 }}>{m.description}</p>
+          {m.objectives?.length ? <ul className="prose" style={{ paddingLeft: 18 }}>{m.objectives.map(o => <li key={o}>{o}</li>)}</ul> : null}
+          {student ? (
+            <div className="progress-row">
+              <div className="progress-meta"><span>Approved solutions</span><strong>{verified}/{target}</strong></div>
+              <div className="track"><span style={{ width: `${Math.min(100, (verified / target) * 100)}%` }} /></div>
+              {(learnt(m._id)?.total ?? 0) > 0 && <>
+                <div className="progress-meta"><span>Notes, videos and practice</span><strong>{learnt(m._id)!.done}/{learnt(m._id)!.total}</strong></div>
+                <div className="track learn"><span style={{ width: `${(learnt(m._id)!.done / learnt(m._id)!.total) * 100}%` }} /></div>
+              </>}
+            </div>
+          ) : (
+            <p className="metric-note">{target} approved {target === 1 ? "solution" : "solutions"} needed to complete</p>
+          )}
+          <p className="module-open"><Link className="button secondary small" href={`/curriculum/${m._id}`}>{student ? "Open module" : "Notes, videos and practice"}</Link></p>
+        </article>
+      ),
+    };
+  });
   return (
     <>
       <PageHeader
@@ -99,7 +135,7 @@ export default async function Curriculum({ searchParams }: { searchParams: Promi
           )}
         </div>
       )}
-      {!student && <p className="metric-note" style={{ margin: "-4px 0 16px" }}>{course.description ? `${course.description} ` : ""}A course has its own modules, daily problems, rubric and level names. Each cohort studies one course; set that when you create or edit the cohort.</p>}
+      {!student && <p className="metric-note" style={{ margin: "-4px 0 16px" }}>{course.description ? `${course.description} ` : ""}Drag a module by the handle at its top to change the order. A course has its own modules, daily problems, rubric and level names. Each cohort studies one course; set that when you create or edit the cohort.</p>}
       {path && path.total > 0 && (
         <div className="learn-bar" role="status">
           <div className="progress-meta"><span>Your course progress</span><strong>{path.percent}% · {path.done} of {path.total} done</strong></div>
@@ -108,41 +144,7 @@ export default async function Curriculum({ searchParams }: { searchParams: Promi
         </div>
       )}
       {modules.length === 0 && <div className="panel empty">No modules have been published yet.</div>}
-      <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))" }}>
-        {modules.map(m => {
-          const target = Math.max(1, m.minimumVerified ?? 1);
-          const verified = m.verified ?? 0;
-          return (
-            <article className="panel module-card" key={String(m._id)} style={{ opacity: m.unlocked === false ? 0.8 : 1 }}>
-              <div className="panel-head">
-                <span className="actions"><span className="pill">Module {m.order}</span>{m.status === "DRAFT" && <span className="pill grey">draft</span>}</span>
-                {m.unlocked === false ? <LockKeyhole size={18} aria-label="Locked" /> : m.complete ? <CircleCheck size={20} color="#14805d" aria-label="Complete" /> : null}
-                {admin && (
-                  <Modal label="Edit" title={`Edit ${m.name}`} link>
-                    <ApiForm action={`/api/modules/${m._id}`} method="PATCH" submitLabel="Save changes" success="Module updated"><ModuleFields module={m} /></ApiForm>
-                  </Modal>
-                )}
-              </div>
-              <h2><Link className="row-link" href={`/curriculum/${m._id}`}>{m.name}</Link></h2>
-              <p style={{ color: "var(--muted)", fontSize: 13, lineHeight: 1.6 }}>{m.description}</p>
-              {m.objectives?.length ? <ul className="prose" style={{ paddingLeft: 18 }}>{m.objectives.map(o => <li key={o}>{o}</li>)}</ul> : null}
-              {student ? (
-                <div className="progress-row">
-                  <div className="progress-meta"><span>Approved solutions</span><strong>{verified}/{target}</strong></div>
-                  <div className="track"><span style={{ width: `${Math.min(100, (verified / target) * 100)}%` }} /></div>
-                  {(learnt(m._id)?.total ?? 0) > 0 && <>
-                    <div className="progress-meta"><span>Notes, videos and practice</span><strong>{learnt(m._id)!.done}/{learnt(m._id)!.total}</strong></div>
-                    <div className="track learn"><span style={{ width: `${(learnt(m._id)!.done / learnt(m._id)!.total) * 100}%` }} /></div>
-                  </>}
-                </div>
-              ) : (
-                <p className="metric-note">{target} approved {target === 1 ? "solution" : "solutions"} needed to complete</p>
-              )}
-              <p className="module-open"><Link className="button secondary small" href={`/curriculum/${m._id}`}>{student ? "Open module" : "Notes, videos and practice"}</Link></p>
-            </article>
-          );
-        })}
-      </div>
+      {student ? <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))" }}>{cards.map(c => c.node)}</div> : <ModuleOrder courseId={courseId} items={cards} />}
       {admin && (
         <section className="panel" style={{ marginTop: 16 }}>
           <div className="panel-head">

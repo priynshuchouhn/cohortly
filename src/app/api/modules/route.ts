@@ -3,8 +3,8 @@ import { requireUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { Module } from "@/lib/models";
 import { route } from "@/lib/http";
-import { createModule } from "@/lib/manage";
-import { moduleSchema } from "@/lib/validation";
+import { createModule, reorderModules } from "@/lib/manage";
+import { moduleOrderSchema, moduleSchema } from "@/lib/validation";
 
 export const GET = route(async req => {
   const user = await requireUser(req);
@@ -17,4 +17,10 @@ export const GET = route(async req => {
 export const POST = route(async req => {
   const user = await requireUser(req, ["ADMIN", "INSTRUCTOR"]);
   return NextResponse.json(await createModule(user, moduleSchema.parse(await req.json())), { status: 201 });
+});
+
+/** Reorders a course's modules: send every module id of the course in the new order. */
+export const PATCH = route(async req => {
+  const user = await requireUser(req, ["ADMIN", "INSTRUCTOR"]);
+  return NextResponse.json(await reorderModules(user, moduleOrderSchema.parse(await req.json())));
 });

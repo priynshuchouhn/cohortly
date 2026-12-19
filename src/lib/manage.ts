@@ -12,7 +12,7 @@ import { sendInvite } from "./mail";
 import { courseFor, requireCourse } from "./courses";
 import type {
   materialSchema, assignmentPatchSchema, assignmentSchema, cohortPatchSchema, manualAttendanceSchema, modulePatchSchema, moduleSchema,
-  extensionSchema, personPatchSchema, resourceSchema, sessionPatchSchema, sessionSchema, settingsSchema,
+  extensionSchema, moduleOrderSchema, personPatchSchema, resourceSchema, sessionPatchSchema, sessionSchema, settingsSchema,
 } from "./validation";
 import { importRowSchema } from "./validation";
 
@@ -43,6 +43,32 @@ export async function updateModule(user: SessionUser, id: string, input: z.infer
   if (!item) throw notFound("Module");
   await audit(user, { action: "module.update", targetType: "Module", targetId: item._id, summary: `Edited module "${item.name}" (${Object.keys(input).join(", ")})` });
   return item;
+}
+
+/**
+ * Puts a course's modules in a new order. The positions already in use are kept and handed out again,
+ * so a path numbered 1, 2, 5 stays 1, 2, 5 with different modules in each place.
+ */
+export async function reorderModules(user: SessionUser, input: z.infer<typeof moduleOrderSchema>) {
+  await connectDb();
+  const course = await requireCourse(user.institutionId, input.courseId);
+  const scope = { institutionId: user.institutionId, courseId: course._id };
+  const current: { _id: unknown; order: number }[] = await Module.find(scope).select("order").sort({ order: 1 }).lean();
+  const known = new Set(current.map(m => String(m._id)));
+  if (input.ids.length !== current.length || new Set(input.ids).size !== current.length || !input.ids.every(id => known.has(id))) throw new HttpError(409, "The modules changed while you were reordering. Reload the page and try again.");
+  const moves = input.ids.map((id, i) => ({ id, order: current[i].order, was: current.find(m => String(m._id) === id)!.order })).filter(m => m.order !== m.was);
+  if (!moves.length) return { moved: 0 };
+  const write = (pick: (m: (typeof moves)[number], i: number) => number) => Module.bulkWrite(moves.map((m, i) => ({ updateOne: { filter: { _id: m.id, ...scope }, update: { $set: { order: pick(m, i) } } } })));
+  // Positions are unique within a course, so the modules that move are parked on negative positions before taking their new ones.
+  await write((_, i) => -(i + 1));
+  try {
+    await write(m => m.order);
+  } catch (error) {
+    await write(m => m.was).catch(() => undefined);
+    throw error;
+  }
+  await audit(user, { action: "module.reorder", targetType: "Course", targetId: course._id, summary: `Reordered the modules of "${course.name}" (${moves.length} moved)` });
+  return { moved: moves.length };
 }
 
 const MATERIAL_LIST = { NOTE: "notes", VIDEO: "videos", PRACTICE: "practice" } as const;

@@ -108,6 +108,7 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
         back={{ href: "/curriculum", label: "Curriculum" }}
         title={mod.name}
         subtitle={`Module ${mod.order}${mod.status === "DRAFT" ? " · draft, hidden from students" : ""}${mod.description ? ` · ${mod.description}` : ""}${usage && usage.students ? ` · opened by ${usage.viewed} of ${usage.students} students` : ""}`}
+        action={!student ? <ActionButton action={`/api/modules/${id}`} method="DELETE" label="Delete module" className="button secondary danger" confirm={`Delete "${mod.name}" with its notes, videos and practice questions? This cannot be undone.`} success="Module deleted" redirectTo="/curriculum" /> : undefined}
       />
       {locked && <p className="notice"><LockKeyhole aria-hidden="true" />This module is locked. Finish the module before it to open its assignments. You can still read the notes and watch the videos.</p>}
       {student && learnItems.length > 0 && (

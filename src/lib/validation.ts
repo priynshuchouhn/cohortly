@@ -91,6 +91,8 @@ export const moduleSchema = z.object({
   status: z.enum(["DRAFT", "PUBLISHED"]).optional(),
 });
 export const modulePatchSchema = moduleSchema.partial();
+/** Every module of one course, in the order they should now run. */
+export const moduleOrderSchema = z.object({ courseId: objectId.optional(), ids: z.array(objectId).min(1).max(999) });
 
 const problemSchema = z.object({
   title: z.string().trim().min(2),

@@ -562,6 +562,67 @@ describe("module materials", () => {
   });
 });
 
+describe("module deletion", () => {
+  it("removes an unused module with its files and ticks, and refuses one that work is built on", async () => {
+    const { Assignment, LearnDone, Module, Upload } = await import("@/lib/models");
+    const { objectStore } = await import("@/lib/storage");
+    const modules = await import("@/app/api/modules/route");
+    const { DELETE } = await import("@/app/api/modules/[id]/route");
+    const materials = await import("@/app/api/modules/[id]/materials/route");
+    const made = await call(modules.POST, { as: w.tokens.teacher, body: { name: "Throwaway", order: 900, minimumVerified: 1 } });
+    const mod = made.data._id as string;
+    const key = `${w.institutionId}/module-delete-test`;
+    await objectStore().put(key, Buffer.from("notes"), "text/plain");
+    const upload = await Upload.create({ institutionId: w.institutionId, ownerId: w.ids.teacher, kind: "RESOURCE", key, filename: "notes.txt", contentType: "text/plain", size: 5 });
+    await call(materials.POST, { as: w.tokens.teacher, id: mod, body: { type: "NOTE", title: "File notes", uploadId: id(upload) } });
+    await LearnDone.create({ institutionId: w.institutionId, userId: w.ids.sam, moduleId: mod, item: "note:abc" });
+
+    expect((await call(DELETE, { as: w.tokens.sam, id: mod, method: "DELETE" })).status).toBe(403);
+    expect((await call(DELETE, { as: w.tokens.outsider, id: mod, method: "DELETE" })).status).toBe(404);
+    // While an assignment points at the module it stays, and so does everything in it.
+    const work = await Assignment.create({ institutionId: w.institutionId, cohortId: w.alpha._id, moduleId: mod, title: "Blocks deletion" });
+    const refused = await call(DELETE, { as: w.tokens.teacher, id: mod, method: "DELETE" });
+    expect(refused.status).toBe(409);
+    expect(refused.data.error).toContain("1 assignment");
+    expect(await Module.exists({ _id: mod })).toBeTruthy();
+    await work.deleteOne();
+
+    expect((await call(DELETE, { as: w.tokens.teacher, id: mod, method: "DELETE" })).data).toEqual({ deleted: true });
+    expect(await Module.exists({ _id: mod })).toBeNull();
+    expect(await Upload.exists({ _id: upload._id })).toBeNull();
+    expect(await LearnDone.countDocuments({ moduleId: mod })).toBe(0);
+    expect((await call(DELETE, { as: w.tokens.teacher, id: mod, method: "DELETE" })).status).toBe(404);
+  });
+});
+
+describe("module order", () => {
+  it("lets staff reorder a course's modules, reusing the positions already taken", async () => {
+    const { Course, Module } = await import("@/lib/models");
+    const courses = await import("@/app/api/courses/route");
+    const { POST, PATCH } = await import("@/app/api/modules/route");
+    const course = (await call(courses.POST, { as: w.tokens.admin, body: { name: "Reordering course" } })).data._id as string;
+    const make = async (name: string, order: number) => (await call(POST, { as: w.tokens.teacher, body: { courseId: course, name, order, minimumVerified: 1 } })).data._id as string;
+    const [a, b, c] = [await make("First", 1), await make("Second", 2), await make("Third", 5)];
+    const names = async () => (await Module.find({ courseId: course }).sort({ order: 1 }).lean()).map((m: { name: string; order: number }) => `${m.order} ${m.name}`);
+    const send = (as: string, ids: string[]) => call(PATCH, { as, method: "PATCH", body: { courseId: course, ids } });
+
+    expect((await send(w.tokens.sam, [c, a, b])).status).toBe(403);
+    // A list that is not exactly the course's modules is refused and changes nothing.
+    expect((await send(w.tokens.teacher, [c, a])).status).toBe(409);
+    expect((await send(w.tokens.teacher, [c, a, a])).status).toBe(409);
+    expect((await send(w.tokens.teacher, [c, a, id(w.mod)])).status).toBe(409);
+    expect(await names()).toEqual(["1 First", "2 Second", "5 Third"]);
+
+    expect((await send(w.tokens.teacher, [c, a, b])).data).toEqual({ moved: 3 });
+    expect(await names()).toEqual(["1 Third", "2 First", "5 Second"]);
+    expect((await send(w.tokens.admin, [c, b, a])).data).toEqual({ moved: 2 });
+    expect(await names()).toEqual(["1 Third", "2 Second", "5 First"]);
+    expect((await send(w.tokens.admin, [c, b, a])).data).toEqual({ moved: 0 });
+    // Later tests count the workspace's courses and modules, so this course leaves nothing behind.
+    await Promise.all([Module.deleteMany({ courseId: course }), Course.deleteOne({ _id: course })]);
+  });
+});
+
 describe("pdf notes", () => {
   it("serves PDFs so this site can show them in a frame, and keeps other files sandboxed", async () => {
     const { Upload } = await import("@/lib/models");
