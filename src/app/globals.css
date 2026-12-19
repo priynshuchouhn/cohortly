@@ -1235,3 +1235,11 @@ td.roomy { min-width: 190px; }
 .reorder-handle:hover, .reorder-handle:focus-visible { background: var(--line); }
 .reorder-handle:active { cursor: grabbing; }
 .reorder-handle[aria-disabled="true"] { opacity: .4; cursor: progress; }
+
+/* A list of things to tick, as in the bulk delete dialog. */
+.pick-list { max-height: 320px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.pick-list .pick-row { padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.pick-list .pick-row:last-child { border-bottom: 0; }
+.pick-row { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
+.pick-row input { width: auto; margin: 0; flex: none; }
+.pick-row .metric-note { margin: 0 0 0 auto; white-space: nowrap; }

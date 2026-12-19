@@ -1,7 +1,7 @@
 import { connectDb } from "./db";
 import { DirectMessage, OfficeSlot,
-  Absence, Activity, Announcement, Assignment, Attendance, Cohort, CohortRequest, DailySolve, HintUse, LearnDone, Mistake, MockRound,
-  Module, Notification, PeerReview, Post, Pulse, Quiz, QuizAttempt, Revision, Session, Submission, Upload, User, SessionFeedback, SheetDone, StudyFocus, StudyTask } from "./models";
+  Absence, Activity, Announcement, Assignment, Attendance, Cohort, CohortRequest, Course, DailySolve, HintUse, LearnDone, Mistake, MockRound,
+  Module, Notification, PeerReview, Post, Practice, Pulse, Quiz, QuizAttempt, Revision, Session, Submission, Upload, User, SessionFeedback, SheetDone, StudyFocus, StudyTask } from "./models";
 import type { SessionUser } from "./auth";
 import { HttpError, forbidden, notFound } from "./http";
 import { audit } from "./audit";
@@ -136,6 +136,39 @@ export async function deleteCohort(admin: SessionUser, id: string) {
   return { deleted: true, ...contents };
 }
 
+type ModuleDoc = { _id: unknown; name: string; notes: unknown[]; videos: unknown[]; practice: unknown[]; set(values: Record<string, unknown>): void; save(): Promise<unknown>; deleteOne(): Promise<unknown> };
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const itemsIn = (m: ModuleDoc) => m.notes.length + m.videos.length + m.practice.length;
+
+/** Says what is built on a module, for example "2 assignments and 1 session", or nothing when it is free to delete. */
+async function moduleUse(institutionId: string, id: unknown) {
+  const scope = { institutionId, moduleId: id };
+  const [assignments, sessions] = await Promise.all([Assignment.countDocuments(scope), Session.countDocuments(scope)]);
+  return [assignments && count(assignments, "assignment"), sessions && count(sessions, "session")].filter(Boolean).join(" and ");
+}
+
+/** Removes the files uploaded as a module's notes and what students ticked off or opened in it. `views` also forgets that they opened the module itself. */
+async function forgetMaterials(institutionId: string, id: unknown, views: boolean) {
+  const scope = { institutionId, moduleId: id };
+  await Promise.all([
+    LearnDone.deleteMany(scope),
+    // Activity keys a module view by the module's id and an opened item by "<module id>:<item>".
+    Activity.deleteMany({ institutionId, type: { $in: views ? ["MODULE_VIEW", "MATERIAL_OPEN"] : ["MATERIAL_OPEN"] }, refId: new RegExp(`^${id}${views ? "(:|$)" : ":"}`) }),
+    removeUploads(scope),
+  ]);
+}
+
+async function wipeModule(user: SessionUser, item: ModuleDoc, log = true) {
+  const scope = { institutionId: user.institutionId, moduleId: item._id };
+  await Promise.all([
+    forgetMaterials(user.institutionId, item._id, true),
+    Quiz.updateMany(scope, { $unset: { moduleId: 1 } }),
+    StudyTask.updateMany({ institutionId: user.institutionId, kind: "NOTES", refId: item._id }, { $unset: { refId: 1 } }),
+  ]);
+  await item.deleteOne();
+  if (log) await audit(user, { action: "module.delete", targetType: "Module", targetId: item._id as never, summary: `Deleted module "${item.name}" with ${item.notes.length} notes, ${item.videos.length} videos and ${item.practice.length} practice questions` });
+}
+
 /**
  * Permanently removes a module with its notes, videos and practice questions, the files uploaded as its notes,
  * and what students ticked off or opened in it. A module that assignments or sessions are built on is refused,
@@ -144,24 +177,64 @@ export async function deleteCohort(admin: SessionUser, id: string) {
 export async function deleteModule(user: SessionUser, id: string) {
   if (user.role === "STUDENT") throw forbidden();
   await connectDb();
-  const scope = { institutionId: user.institutionId, moduleId: id };
   const item = await Module.findOne({ _id: id, institutionId: user.institutionId });
   if (!item) throw notFound("Module");
-  const [assignments, sessions] = await Promise.all([Assignment.countDocuments(scope), Session.countDocuments(scope)]);
-  if (assignments || sessions) {
-    const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-    const used = [assignments && count(assignments, "assignment"), sessions && count(sessions, "session")].filter(Boolean).join(" and ");
-    throw new HttpError(409, `This module is used by ${used}. Move or delete those first, or set the module to draft to hide it.`);
-  }
-  await Promise.all([
-    LearnDone.deleteMany(scope),
-    // Activity keys a module view by the module's id and an opened item by "<module id>:<item>".
-    Activity.deleteMany({ institutionId: user.institutionId, type: { $in: ["MODULE_VIEW", "MATERIAL_OPEN"] }, refId: new RegExp(`^${id}(:|$)`) }),
-    Quiz.updateMany(scope, { $unset: { moduleId: 1 } }),
-    StudyTask.updateMany({ institutionId: user.institutionId, kind: "NOTES", refId: id }, { $unset: { refId: 1 } }),
-    removeUploads(scope),
-  ]);
-  await item.deleteOne();
-  await audit(user, { action: "module.delete", targetType: "Module", targetId: item._id, summary: `Deleted module "${item.name}" with ${item.notes.length} notes, ${item.videos.length} videos and ${item.practice.length} practice questions` });
+  const used = await moduleUse(user.institutionId, id);
+  if (used) throw new HttpError(409, `This module is used by ${used}. Move or delete those first, or set the module to draft to hide it.`);
+  await wipeModule(user, item);
   return { deleted: true };
+}
+
+/**
+ * Deletes several modules at once, or only empties them of their notes, videos and practice questions.
+ * A module that work is built on is never deleted here: it is skipped and named, and the rest go ahead.
+ */
+export async function bulkModules(user: SessionUser, input: { ids: string[]; what: "modules" | "contents" }) {
+  if (user.role === "STUDENT") throw forbidden();
+  await connectDb();
+  const found: ModuleDoc[] = await Module.find({ _id: { $in: input.ids }, institutionId: user.institutionId }).sort({ order: 1 });
+  const skipped: { name: string; reason: string }[] = [];
+  let done = 0, items = 0;
+  for (const item of found) {
+    const inside = itemsIn(item);
+    if (input.what === "modules") {
+      const used = await moduleUse(user.institutionId, item._id);
+      if (used) { skipped.push({ name: item.name, reason: `used by ${used}` }); continue; }
+      await wipeModule(user, item);
+    } else {
+      if (!inside) continue;
+      item.set({ notes: [], videos: [], practice: [] });
+      await item.save();
+      await forgetMaterials(user.institutionId, item._id, false);
+      await audit(user, { action: "module.clear", targetType: "Module", targetId: item._id as never, summary: `Removed all ${count(inside, "item")} from "${item.name}"` });
+    }
+    done++;
+    items += inside;
+  }
+  return { what: input.what, done, items, skipped };
+}
+
+/**
+ * Permanently removes a course with its modules, everything in them, and its daily problems.
+ * Refused while a cohort studies the course, while work is built on any of its modules, or when it is the only course.
+ */
+export async function deleteCourse(admin: SessionUser, id: string) {
+  if (admin.role !== "ADMIN") throw forbidden();
+  await connectDb();
+  const institutionId = admin.institutionId;
+  const course = await Course.findOne({ _id: id, institutionId });
+  if (!course) throw notFound("Course");
+  if ((await Course.countDocuments({ institutionId })) <= 1) throw new HttpError(400, "This is the only course. Create another one before deleting it.");
+  const cohorts: { name: string }[] = await Cohort.find({ institutionId, courseId: id }).select("name").lean();
+  if (cohorts.length) throw new HttpError(409, `${cohorts.map(c => c.name).join(", ")} ${cohorts.length === 1 ? "studies" : "study"} this course. Move ${cohorts.length === 1 ? "it" : "them"} to another course first.`);
+  const modules: ModuleDoc[] = await Module.find({ institutionId, courseId: id });
+  const used = (await Promise.all(modules.map(async m => ({ name: m.name, by: await moduleUse(institutionId, m._id) })))).filter(m => m.by);
+  if (used.length) throw new HttpError(409, `Work is still built on ${used.map(m => `${m.name} (${m.by})`).join(", ")}. Move or delete that first.`);
+  for (const item of modules) await wipeModule(admin, item, false);
+  const problems = await Practice.find({ institutionId, courseId: id }).distinct("_id");
+  await DailySolve.deleteMany({ institutionId, practiceId: { $in: problems } });
+  await Practice.deleteMany({ _id: { $in: problems } });
+  await course.deleteOne();
+  await audit(admin, { action: "course.delete", targetType: "Course", targetId: course._id, summary: `Deleted course "${course.name}" with ${count(modules.length, "module")} and ${count(problems.length, "daily problem")}` });
+  return { deleted: true, modules: modules.length, problems: problems.length };
 }

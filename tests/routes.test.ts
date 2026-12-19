@@ -623,6 +623,72 @@ describe("module order", () => {
   });
 });
 
+describe("bulk module removal", () => {
+  it("empties or deletes the chosen modules, skipping any that work is built on", async () => {
+    const { Assignment, Course, LearnDone, Module } = await import("@/lib/models");
+    const courses = await import("@/app/api/courses/route");
+    const modules = await import("@/app/api/modules/route");
+    const materials = await import("@/app/api/modules/[id]/materials/route");
+    const { POST } = await import("@/app/api/modules/bulk/route");
+    const course = (await call(courses.POST, { as: w.tokens.admin, body: { name: "Bulk removal course" } })).data._id as string;
+    const make = async (name: string, order: number) => {
+      const mod = (await call(modules.POST, { as: w.tokens.teacher, body: { courseId: course, name, order, minimumVerified: 1 } })).data._id as string;
+      await call(materials.POST, { as: w.tokens.teacher, id: mod, body: { type: "PRACTICE", title: `${name} question`, difficulty: "EASY" } });
+      await call(materials.POST, { as: w.tokens.teacher, id: mod, body: { type: "NOTE", title: `${name} notes`, url: "https://example.com/notes" } });
+      return mod;
+    };
+    const [a, b, c] = [await make("Keep", 1), await make("Used", 2), await make("Gone", 3)];
+    await LearnDone.create({ institutionId: w.institutionId, userId: w.ids.sam, moduleId: a, item: "note:abc" });
+    const work = await Assignment.create({ institutionId: w.institutionId, cohortId: w.alpha._id, moduleId: b, title: "Built on Used" });
+    const left = async () => (await Module.find({ courseId: course }).sort({ order: 1 }).lean()).map((m: { name: string; notes: unknown[]; practice: unknown[] }) => `${m.name} ${m.notes.length + m.practice.length}`);
+
+    expect((await call(POST, { as: w.tokens.sam, body: { what: "modules", ids: [a] } })).status).toBe(403);
+    expect((await call(POST, { as: w.tokens.teacher, body: { what: "everything", ids: [a] } })).status).toBe(400);
+    // Another institution's staff reach none of these modules.
+    expect((await call(POST, { as: w.tokens.outsider, body: { what: "modules", ids: [a, b, c] } })).data).toMatchObject({ done: 0 });
+
+    const emptied = await call(POST, { as: w.tokens.teacher, body: { what: "contents", ids: [a] } });
+    expect(emptied.data).toEqual({ what: "contents", done: 1, items: 2, skipped: [] });
+    expect(await LearnDone.countDocuments({ moduleId: a })).toBe(0);
+    expect(await left()).toEqual(["Keep 0", "Used 2", "Gone 2"]);
+
+    const deleted = await call(POST, { as: w.tokens.teacher, body: { what: "modules", ids: [a, b, c] } });
+    expect(deleted.data).toMatchObject({ what: "modules", done: 2, skipped: [{ name: "Used", reason: "used by 1 assignment" }] });
+    expect(await left()).toEqual(["Used 2"]);
+    await Promise.all([work.deleteOne(), Module.deleteMany({ courseId: course }), Course.deleteOne({ _id: course })]);
+  });
+});
+
+describe("course deletion", () => {
+  it("lets an admin delete a course nobody studies, with its modules and daily problems", async () => {
+    const { Cohort, Course, Module, Practice } = await import("@/lib/models");
+    const courses = await import("@/app/api/courses/route");
+    const { DELETE } = await import("@/app/api/courses/[id]/route");
+    const modules = await import("@/app/api/modules/route");
+    const first = (await call(courses.GET, { as: w.tokens.admin })).data[0]._id as string;
+    // The only course of a workspace stays.
+    expect((await call(DELETE, { as: w.tokens.admin, id: first, method: "DELETE" })).status).toBe(400);
+    const course = (await call(courses.POST, { as: w.tokens.admin, body: { name: "Short-lived course" } })).data._id as string;
+    await call(modules.POST, { as: w.tokens.admin, body: { courseId: course, name: "Only module", order: 1, minimumVerified: 1 } });
+    await Practice.create({ institutionId: w.institutionId, courseId: course, title: "Daily one", difficulty: "EASY" });
+    const cohort = await Cohort.create({ institutionId: w.institutionId, courseId: course, name: "Studying it", code: "DELC1", startDate: new Date(), endDate: hours(24) });
+
+    expect((await call(DELETE, { as: w.tokens.teacher, id: course, method: "DELETE" })).status).toBe(403);
+    expect((await call(DELETE, { as: w.tokens.outsider, id: course, method: "DELETE" })).status).toBe(404);
+    const refused = await call(DELETE, { as: w.tokens.admin, id: course, method: "DELETE" });
+    expect(refused.status).toBe(409);
+    expect(refused.data.error).toContain("Studying it");
+    await cohort.deleteOne();
+
+    expect((await call(DELETE, { as: w.tokens.admin, id: course, method: "DELETE" })).data).toEqual({ deleted: true, modules: 1, problems: 1 });
+    expect(await Course.exists({ _id: course })).toBeNull();
+    expect(await Module.countDocuments({ courseId: course })).toBe(0);
+    expect(await Practice.countDocuments({ courseId: course })).toBe(0);
+    // The first course and what it holds are untouched.
+    expect(await Module.exists({ _id: w.mod._id })).toBeTruthy();
+  });
+});
+
 describe("pdf notes", () => {
   it("serves PDFs so this site can show them in a frame, and keeps other files sandboxed", async () => {
     const { Upload } = await import("@/lib/models");

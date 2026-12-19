@@ -10,13 +10,14 @@ import { Module, Practice } from "@/lib/models";
 import { courseFor, listCourses, type CourseRow } from "@/lib/courses";
 import { BulkUpload } from "@/components/bulk-upload";
 import { ModuleOrder } from "@/components/module-order";
+import { BulkRemove } from "@/components/bulk-remove";
 import { learningPath } from "@/lib/path";
 import { ActionButton } from "@/components/action-button";
 import { eligibility } from "@/lib/services";
 
 export const dynamic = "force-dynamic";
 
-type Row = { _id: unknown; name: string; description?: string; objectives?: string[]; order: number; minimumVerified?: number; status?: string; verified?: number; unlocked?: boolean; complete?: boolean };
+type Row = { _id: unknown; name: string; description?: string; objectives?: string[]; order: number; minimumVerified?: number; status?: string; notes?: unknown[]; videos?: unknown[]; practice?: unknown[]; verified?: number; unlocked?: boolean; complete?: boolean };
 
 function ModuleFields({ module: m, nextOrder }: { module?: Row; nextOrder?: number }) {
   return (
@@ -112,6 +113,11 @@ export default async function Curriculum({ searchParams }: { searchParams: Promi
           <div className="actions">
             <Modal label="Upload curriculum" title={`Upload curriculum for ${course.name}`} secondary><BulkUpload kind="curriculum" courseId={courseId} /></Modal>
             <Modal label="Upload modules" title={`Upload modules for ${course.name}`} secondary><BulkUpload kind="modules" courseId={courseId} /></Modal>
+            {modules.length > 0 && (
+              <Modal label="Bulk delete" title={`Delete from ${course.name}`} secondary>
+                <BulkRemove modules={modules.map(m => ({ id: String(m._id), name: m.name, order: m.order, draft: m.status === "DRAFT", items: (m.notes?.length ?? 0) + (m.videos?.length ?? 0) + (m.practice?.length ?? 0) }))} />
+              </Modal>
+            )}
             <Modal label="Add module" title="Add module">
               <ApiForm action="/api/modules" submitLabel="Add module" success="Module added"><input type="hidden" name="courseId" value={courseId} /><ModuleFields nextOrder={nextOrder} /></ApiForm>
             </Modal>
@@ -128,6 +134,7 @@ export default async function Curriculum({ searchParams }: { searchParams: Promi
               <Modal label="Edit course" title={`Edit ${course.name}`} link>
                 <ApiForm action={`/api/courses/${courseId}`} method="PATCH" submitLabel="Save changes" success="Course updated"><CourseFields course={course} /></ApiForm>
               </Modal>
+              {courses.length > 1 && <ActionButton action={`/api/courses/${courseId}`} method="DELETE" label="Delete course" className="plain-button row-link" confirm={`Delete the course "${course.name}" with its ${modules.length} ${modules.length === 1 ? "module" : "modules"} and ${pool.length} daily ${pool.length === 1 ? "problem" : "problems"}? This cannot be undone.`} success="Course deleted" redirectTo="/curriculum" />}
               <Modal label="New course" title="New course" link>
                 <ApiForm action="/api/courses" submitLabel="Create course" success="Course created"><CourseFields /></ApiForm>
               </Modal>
