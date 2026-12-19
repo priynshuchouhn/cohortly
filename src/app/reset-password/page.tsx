@@ -1,3 +1,4 @@
+import { ThemeToggle } from "@/components/theme-toggle";
 import Link from "next/link";
 import { LockKeyhole } from "lucide-react";
 import { Logo } from "@/components/logo";
@@ -10,6 +11,7 @@ export default async function ResetPassword({ searchParams }: { searchParams: Pr
   const valid = typeof token === "string" && /^[a-f0-9]{64}$/.test(token);
   return (
     <main className="login-card auth-solo" style={{ minHeight: "100vh" }}>
+      <ThemeToggle />
       <div className="form-wrap">
         <Link className="brand auth-brand" href="/"><Logo />Cohortly</Link>
         <span className="checkin-badge auth-badge" aria-hidden="true"><LockKeyhole /></span>

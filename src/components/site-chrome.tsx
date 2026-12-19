@@ -1,3 +1,4 @@
+import { ThemeToggle } from "@/components/theme-toggle";
 import Link from "next/link";
 import { Logo } from "./logo";
 
@@ -14,6 +15,7 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
           <Link href="/#faq">Questions</Link>
           <Link href="/policies">Policies</Link>
         </nav>
+        <ThemeToggle />
         <Link className="button small" href={signedIn ? "/dashboard" : "/login"}>{signedIn ? "Open dashboard" : "Sign in"}</Link>
       </div>
     </header>

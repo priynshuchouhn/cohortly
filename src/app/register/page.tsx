@@ -1,3 +1,4 @@
+import { ThemeToggle } from "@/components/theme-toggle";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, BadgeCheck, KeyRound, UserPlus } from "lucide-react";
@@ -30,6 +31,7 @@ export default async function Register() {
         <p className="login-foot">Instructor or administrator? Your college creates your account, so just <Link href="/login">sign in</Link>.</p>
       </section>
       <section className="login-card">
+        <ThemeToggle />
         <div className="form-wrap">
           <Link className="login-back" href="/"><ArrowLeft aria-hidden="true" />Back to home</Link>
           <Link className="brand login-brand" href="/"><Logo />Cohortly</Link>

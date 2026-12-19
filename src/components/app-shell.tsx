@@ -1,3 +1,4 @@
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Logo } from "./logo";
 import Link from "next/link";
 import { Bell, Search } from "lucide-react";
@@ -24,6 +25,7 @@ export function AppShell({ user, counts, hide = [], children }: { user: SessionU
         <Link href="/dashboard" className="brand"><Logo />Cohortly</Link>
         <div className="mobile-top-actions">
         <Link href="/search" className="inbox" aria-label="Search"><Search size={22} /></Link>
+        <ThemeToggle />
         <Link href="/notifications" className="inbox" aria-label={counts.unread ? `Inbox, ${counts.unread} unread` : "Inbox"}>
           <Bell size={22} />{counts.unread > 0 && <span className="badge" aria-hidden="true">{counts.unread > 99 ? "99+" : counts.unread}</span>}
         </Link>
@@ -36,6 +38,7 @@ export function AppShell({ user, counts, hide = [], children }: { user: SessionU
           <input name="q" type="search" placeholder="Search" aria-label="Search" minLength={2} maxLength={80} />
         </form>
         {user.role === "STUDENT" && <StudyMini variant="pill" />}
+        <ThemeToggle />
         <Link href="/notifications" className="inbox" aria-label={counts.unread ? `Inbox, ${counts.unread} unread` : "Inbox"} title="Inbox">
           <Bell size={20} />{counts.unread > 0 && <span className="badge" aria-hidden="true">{counts.unread > 99 ? "99+" : counts.unread}</span>}
         </Link>

@@ -1,3 +1,4 @@
+import { ThemeToggle } from "@/components/theme-toggle";
 import Link from "next/link";
 import { ArrowLeft, Check, ListChecks, QrCode, RotateCcw } from "lucide-react";
 import { Logo } from "@/components/logo";
@@ -45,6 +46,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
         <p className="login-foot">Have a join code from your instructor? <Link href="/register">Create an account</Link> first.</p>
       </section>
       <section className="login-card">
+        <ThemeToggle />
         <div className="form-wrap">
           <Link className="login-back" href="/"><ArrowLeft aria-hidden="true" />Back to home</Link>
           <Link className="brand login-brand" href="/"><Logo />Cohortly</Link>

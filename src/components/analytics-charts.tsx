@@ -1,8 +1,9 @@
 "use client";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-const INK = "#12223b", BLUE = "#315ee7", MUTED = "#667085", LINE = "#dce3ed";
-const tooltip = { contentStyle: { borderRadius: 10, border: `1px solid ${LINE}`, fontSize: 12, color: INK }, cursor: { fill: "#f5f7fb" } };
+// Theme tokens, so the charts follow the light and dark themes.
+const INK = "var(--ink)", BLUE = "#4f7df0", MUTED = "var(--muted)", LINE = "var(--line)";
+const tooltip = { contentStyle: { borderRadius: 10, border: `1px solid ${LINE}`, fontSize: 12, color: INK, background: "var(--surface)" }, cursor: { fill: "var(--surface-2)" } };
 const axis = { tick: { fontSize: 11, fill: MUTED }, stroke: LINE };
 
 export function AttendanceChart({ data }: { data: { label: string; title: string; rate: number }[] }) {
