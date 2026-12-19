@@ -11,6 +11,7 @@ export function SiteHeader({ signedIn = false }: { signedIn?: boolean }) {
           <Link href="/#features">Features</Link>
           <Link href="/#roles">Who it is for</Link>
           <Link href="/#how">How it works</Link>
+          <Link href="/#faq">Questions</Link>
           <Link href="/policies">Policies</Link>
         </nav>
         <Link className="button small" href={signedIn ? "/dashboard" : "/login"}>{signedIn ? "Open dashboard" : "Sign in"}</Link>
