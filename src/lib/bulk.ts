@@ -1,16 +1,19 @@
 import { connectDb } from "./db";
-import { Module, Practice } from "./models";
+import { Assignment, Module, Practice } from "./models";
 import type { SessionUser } from "./auth";
 import { audit } from "./audit";
-import { requireCourse } from "./courses";
-import { materialSchema, moduleSchema, practiceSchema, youtubeId } from "./validation";
+import { courseFor, requireCourse } from "./courses";
+import { HttpError } from "./http";
+import { requireCohortAccess, withPoints } from "./manage";
+import { notifyCohortStudents } from "./notify";
+import { materialSchema, moduleSchema, practiceSchema, problemSchema, youtubeId } from "./validation";
 
-export type BulkKind = "daily" | "modules" | "curriculum";
+export type BulkKind = "daily" | "modules" | "curriculum" | "assignments";
 type Raw = Record<string, string>;
 type Line = { row: number; cells: string[]; error?: string; note?: string };
 type Issue = { message: string };
 
-const COLUMNS: Record<BulkKind, string[]> = { daily: ["Title", "Difficulty", "Link"], modules: ["Position", "Name", "Status"], curriculum: ["Module", "Type", "Title"] };
+const COLUMNS: Record<BulkKind, string[]> = { daily: ["Title", "Difficulty", "Link"], modules: ["Position", "Name", "Status"], curriculum: ["Module", "Type", "Title"], assignments: ["Assignment", "Module", "Problem", "Difficulty"] };
 const DIFFICULTY = ["EASY", "MEDIUM", "HARD"];
 const MATERIAL: Record<string, "NOTE" | "VIDEO" | "PRACTICE"> = { note: "NOTE", notes: "NOTE", video: "VIDEO", youtube: "VIDEO", practice: "PRACTICE", question: "PRACTICE", problem: "PRACTICE" };
 
@@ -27,14 +30,19 @@ const key = (s: string) => s.trim().toLowerCase();
  * Validates every row of an uploaded file and, when asked to commit, writes the valid ones.
  * Without `commit` nothing is written, so the same call doubles as a preview.
  */
-export async function bulkImport(user: SessionUser, kind: BulkKind, rows: Raw[], commit: boolean, courseId?: string) {
+export async function bulkImport(user: SessionUser, kind: BulkKind, rows: Raw[], commit: boolean, courseId?: string, cohortId?: string) {
   await connectDb();
-  const course = await requireCourse(user.institutionId, courseId);
+  // Assignments belong to a cohort, and their modules come from the course that cohort studies.
+  if (kind === "assignments") {
+    if (!cohortId) throw new HttpError(400, "Choose the cohort these assignments are for");
+    await requireCohortAccess(user, cohortId);
+  }
+  const course = kind === "assignments" ? await courseFor(user.institutionId, cohortId) : await requireCourse(user.institutionId, courseId);
   const scope = { institutionId: user.institutionId, courseId: course._id };
-  const lines = kind === "daily" ? await daily(user, scope, rows, commit) : kind === "modules" ? await modules(user, scope, rows, commit) : await curriculum(user, scope, rows, commit);
+  const lines = kind === "assignments" ? await assignments(user, scope, cohortId!, course.name, rows, commit) : kind === "daily" ? await daily(user, scope, rows, commit) : kind === "modules" ? await modules(user, scope, rows, commit) : await curriculum(user, scope, rows, commit);
   const valid = lines.filter(l => !l.error).length;
   if (commit && valid) {
-    const what = { daily: "daily problems", modules: "modules", curriculum: "curriculum rows" }[kind];
+    const what = { daily: "daily problems", modules: "modules", curriculum: "curriculum rows", assignments: "assignment problems" }[kind];
     await audit(user, { action: `bulk.${kind}`, targetType: "Course", targetId: course._id, summary: `Imported ${valid} ${what} into "${course.name}" from a file` });
   }
   return { committed: commit, valid, invalid: lines.length - valid, columns: COLUMNS[kind], rows: lines };
@@ -155,6 +163,54 @@ async function curriculum(user: SessionUser, scope: Scope, rows: Raw[], commit: 
       (entry.doc.practice as unknown[]).push(...entry.items[2]);
       await entry.doc.save();
     }
+  }
+  return lines;
+}
+
+type Draft = { title: string; moduleId: string; deadline?: Date; instructions?: string; have: Set<string>; problems: Parameters<typeof withPoints>[1] };
+
+/** One file for a cohort's assignments: each row is one problem, and rows that share an assignment name make up that assignment. */
+async function assignments(user: SessionUser, scope: Scope, cohortId: string, courseName: string, rows: Raw[], commit: boolean): Promise<Line[]> {
+  const modules = new Map<string, string>((await Module.find(scope).select("name").lean()).map((m: { _id: unknown; name: string }) => [key(m.name), String(m._id)]));
+  const taken = new Set<string>((await Assignment.find({ institutionId: user.institutionId, cohortId }).select("title").lean()).map((a: { title: string }) => key(a.title)));
+  const drafts = new Map<string, Draft>();
+  const lines = rows.map((raw, i) => {
+    const get = reader(raw);
+    const title = get("assignment", "assignmentname", "assignmenttitle");
+    const moduleName = get("module", "modulename");
+    const problem = get("problem", "title", "question", "name");
+    const difficulty = (get("difficulty", "level") || "EASY").toUpperCase();
+    const points = get("points", "marks");
+    const deadline = get("deadline", "due", "duedate");
+    const line: Line = { row: i + 2, cells: [title, moduleName, problem, difficulty.toLowerCase()] };
+    if (title.length < 3) return { ...line, error: "Assignment name is missing" };
+    if (taken.has(key(title))) return { ...line, error: "This cohort already has an assignment with this name" };
+    const moduleId = modules.get(key(moduleName));
+    if (!moduleId) return { ...line, error: moduleName ? `No module called "${moduleName}" in ${courseName}` : "Module is missing" };
+    const draft = drafts.get(key(title));
+    if (draft && draft.moduleId !== moduleId) return { ...line, error: "An assignment belongs to one module, and an earlier row put it in another" };
+    if (!DIFFICULTY.includes(difficulty)) return { ...line, error: "Difficulty must be easy, medium or hard" };
+    if (points && !/^\d+$/.test(points)) return { ...line, error: "Points must be a whole number" };
+    if (deadline && Number.isNaN(Date.parse(deadline))) return { ...line, error: "Deadline must be a date, for example 2026-03-31" };
+    const tags = list(get("tags", "topics", "patterns").replaceAll(",", "|"));
+    const hints = list(get("hints"));
+    const parsed = problemSchema.safeParse({ title: problem, url: get("url", "link") || undefined, difficulty, points: points ? Number(points) : undefined, tags: tags.length ? tags : undefined, hints: hints.length ? hints : undefined });
+    if (!parsed.success) return { ...line, error: problems(parsed.error.issues) };
+    if (draft?.have.has(key(parsed.data.title))) return { ...line, error: "Already in this assignment" };
+    if (draft && draft.problems.length >= 30) return { ...line, error: "An assignment holds at most 30 problems" };
+    const entry = draft ?? { title, moduleId, have: new Set<string>(), problems: [] };
+    if (!draft) drafts.set(key(title), entry);
+    // The deadline and instructions are read from the first row of the assignment that gives them.
+    if (deadline) entry.deadline ??= new Date(deadline);
+    entry.instructions ??= get("instructions") || undefined;
+    entry.have.add(key(parsed.data.title));
+    entry.problems.push(parsed.data);
+    return draft ? line : { ...line, note: "Ready, in a new assignment" };
+  });
+  if (commit && drafts.size) {
+    for (const d of drafts.values()) await Assignment.create({ institutionId: user.institutionId, cohortId, moduleId: d.moduleId, title: d.title, deadline: d.deadline, instructions: d.instructions, problems: await withPoints(user.institutionId, d.problems) });
+    // One notice for the whole file, not one for each assignment in it.
+    await notifyCohortStudents(user.institutionId, cohortId, { type: "ASSIGNMENT", title: drafts.size === 1 ? `New assignment: ${[...drafts.values()][0].title}` : `${drafts.size} new assignments`, message: "Open Assignments to see what has been set.", link: "/assignments" });
   }
   return lines;
 }

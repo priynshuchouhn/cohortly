@@ -7,7 +7,7 @@ import { Download } from "lucide-react";
 import { parseCsv } from "@/lib/csv";
 import { FileDrop } from "@/components/file-drop";
 
-type Kind = "daily" | "modules" | "curriculum";
+type Kind = "daily" | "modules" | "curriculum" | "assignments";
 type Line = { row: number; cells: string[]; error?: string; note?: string };
 type Result = { committed: boolean; valid: number; invalid: number; columns: string[]; rows: Line[] };
 
@@ -27,10 +27,15 @@ const KINDS: Record<Kind, { noun: [string, string]; columns: React.ReactNode; sa
     columns: <>One row for each module and each thing inside it. Columns: <strong>module</strong>, <strong>type</strong> (module, note, video or practice), <strong>title</strong>, <strong>link</strong>, <strong>difficulty</strong> and <strong>description</strong>. A module that does not exist yet is created; notes need a link and videos a YouTube link.</>,
     sample: "module,type,title,link,difficulty,description\nArrays and Strings,module,,,,Core array techniques\nArrays and Strings,note,Two pointers cheat sheet,https://example.com/two-pointers,,\nArrays and Strings,video,Sliding window explained,https://www.youtube.com/watch?v=dQw4w9WgXcQ,,\nArrays and Strings,practice,Two Sum,https://leetcode.com/problems/two-sum/,easy,\n",
   },
+  assignments: {
+    noun: ["problem", "problems"], file: "assignments-template.csv",
+    columns: <>One row for each problem. Rows with the same <strong>assignment</strong> name become one assignment. Columns: <strong>assignment</strong>, <strong>module</strong> (its name in this cohort&apos;s course), <strong>problem</strong>, and if you like <strong>link</strong>, <strong>difficulty</strong>, <strong>points</strong>, <strong>tags</strong> and <strong>hints</strong> (each separated by |), <strong>deadline</strong> (for example 2026-03-31) and <strong>instructions</strong>. An assignment the cohort already has is skipped.</>,
+    sample: "assignment,module,problem,link,difficulty,tags,deadline\nArrays week 1,Arrays and Strings,Two Sum,https://leetcode.com/problems/two-sum/,easy,arrays|hashing,2026-03-31\nArrays week 1,Arrays and Strings,3Sum,https://leetcode.com/problems/3sum/,medium,two pointers,\n",
+  },
 };
 
 /** Upload a CSV, see what would happen to every row, then add the valid ones. */
-export function BulkUpload({ kind, courseId }: { kind: Kind; courseId: string }) {
+export function BulkUpload({ kind, courseId, cohortId }: { kind: Kind; courseId?: string; cohortId?: string }) {
   const router = useRouter();
   const spec = KINDS[kind];
   const [rows, setRows] = useState<Record<string, string>[] | null>(null);
@@ -43,7 +48,7 @@ export function BulkUpload({ kind, courseId }: { kind: Kind; courseId: string })
     setBusy(true);
     setError("");
     try {
-      const res = await fetch("/api/import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind, courseId, rows: data, commit }) });
+      const res = await fetch("/api/import", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ kind, courseId, cohortId, rows: data, commit }) });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error ?? "Could not read the file");
       setResult(body);

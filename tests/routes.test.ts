@@ -1322,6 +1322,36 @@ describe("bulk upload", () => {
     expect(await Practice.countDocuments({ institutionId: w.institutionId })).toBe(before + 1);
   });
 
+  it("builds a cohort's assignments from rows that share an assignment name", async () => {
+    const { Assignment } = await import("@/lib/models");
+    const mod = w.mod.name as string;
+    const rows = [
+      { assignment: "CSV week 1", module: mod, problem: "Two Sum", link: "https://leetcode.com/problems/two-sum/", difficulty: "easy", tags: "arrays|hashing", deadline: "2030-01-31" },
+      { assignment: "CSV week 1", module: mod, problem: "3Sum", difficulty: "medium", points: "50" },
+      { assignment: "CSV week 1", module: mod, problem: "Two Sum" },
+      { assignment: "CSV week 2", module: "No such module", problem: "LRU Cache", difficulty: "hard" },
+      { assignment: "CSV week 2", module: mod, problem: "LRU Cache", difficulty: "tricky" },
+      { assignment: "CSV week 2", module: mod, problem: "LRU Cache", difficulty: "hard" },
+    ];
+    const body = { kind: "assignments", cohortId: id(w.alpha), rows };
+    expect((await send(w.tokens.lee, body)).status).toBe(403);
+    expect((await send(w.tokens.teacher, { kind: "assignments", rows })).status).toBe(400);
+    // An instructor cannot upload into a cohort they do not teach.
+    expect((await send(w.tokens.betaTeacher, body)).status).toBe(403);
+    const before = await Assignment.countDocuments({ cohortId: w.alpha._id });
+    expect((await send(w.tokens.teacher, body)).data).toMatchObject({ committed: false, valid: 3, invalid: 3 });
+    expect(await Assignment.countDocuments({ cohortId: w.alpha._id })).toBe(before);
+    expect((await send(w.tokens.teacher, { ...body, commit: true })).status).toBe(201);
+    const one = await Assignment.findOne({ cohortId: w.alpha._id, title: "CSV week 1" }).lean();
+    expect(String(one.moduleId)).toBe(id(w.mod));
+    expect(one.deadline.toISOString().slice(0, 10)).toBe("2030-01-31");
+    expect(one.problems.map((p: { title: string; points: number; tags: string[] }) => `${p.title} ${p.points} ${p.tags.join("+")}`)).toEqual(["Two Sum 10 arrays+hashing", "3Sum 50 "]);
+    expect((await Assignment.findOne({ cohortId: w.alpha._id, title: "CSV week 2" }).lean()).problems).toHaveLength(1);
+    // The same file again adds nothing.
+    expect((await send(w.tokens.teacher, { ...body, commit: true })).data).toMatchObject({ valid: 0 });
+    await Assignment.deleteMany({ cohortId: w.alpha._id, title: /^CSV week/ });
+  });
+
   it("numbers new modules around the positions already taken", async () => {
     const { Module } = await import("@/lib/models");
     const top = (await Module.find({ institutionId: w.institutionId }).sort({ order: -1 }).limit(1).lean())[0].order;

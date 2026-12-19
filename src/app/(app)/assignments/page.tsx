@@ -5,6 +5,7 @@ import { listCourses } from "@/lib/courses";
 import { PageHeader } from "@/components/page-header";
 import { Modal } from "@/components/modal";
 import { ApiForm } from "@/components/api-form";
+import { AssignmentUpload } from "@/components/assignment-upload";
 import { ProblemsInput } from "@/components/problems-input";
 import { DateTimeInput } from "@/components/date-time-input";
 import { currentUser } from "@/lib/auth";
@@ -50,6 +51,10 @@ export default async function Assignments() {
         title="Assignments"
         subtitle={student ? "Problems your instructor has set. Submit a solution for each one." : "Work you have set, and how much has come in"}
         action={!student ? (
+          <div className="actions">
+          {cohortOptions.length > 0 && moduleOptions.length > 0 && (
+            <Modal label="Upload CSV" title="Upload assignments" secondary><AssignmentUpload cohorts={cohortOptions.map(c => ({ id: String(c._id), name: c.name }))} /></Modal>
+          )}
           <Modal label="New assignment" title="New assignment">
             {cohortOptions.length === 0 || moduleOptions.length === 0 ? (
               <p className="prose" style={{ marginTop: 0 }}>An assignment needs a cohort and a curriculum module. Create those first.</p>
@@ -68,6 +73,7 @@ export default async function Assignments() {
               </ApiForm>
             )}
           </Modal>
+          </div>
         ) : undefined}
       />
       {assignments.length === 0 && <div className="panel empty"><h2>No assignments yet</h2><p>{student ? "When your instructor sets work, it will appear here." : "Use New assignment to set problems for a cohort."}</p></div>}

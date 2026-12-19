@@ -96,7 +96,7 @@ export const modulePatchSchema = moduleSchema.partial();
 export const moduleBulkSchema = z.object({ ids: z.array(objectId).min(1).max(999), what: z.enum(["publish", "draft", "modules", "contents"]) });
 export const moduleOrderSchema = z.object({ courseId: objectId.optional(), ids: z.array(objectId).min(1).max(999) });
 
-const problemSchema = z.object({
+export const problemSchema = z.object({
   title: z.string().trim().min(2),
   url: httpUrl.optional().or(z.literal("")),
   difficulty: z.enum(["EASY", "MEDIUM", "HARD"]),
@@ -247,7 +247,7 @@ const importRow = z.object({
   leetcodeUsername: z.string().trim().max(40).optional(),
 });
 export const importRowSchema = importRow;
-export const bulkSchema = z.object({ kind: z.enum(["daily", "modules", "curriculum"]), courseId: objectId.optional(), rows: z.array(z.record(z.string(), z.string())).min(1, "The file has no rows").max(500, "Upload at most 500 rows at a time"), commit: z.boolean().optional() });
+export const bulkSchema = z.object({ kind: z.enum(["daily", "modules", "curriculum", "assignments"]), courseId: objectId.optional(), cohortId: objectId.optional(), rows: z.array(z.record(z.string(), z.string())).min(1, "The file has no rows").max(500, "Upload at most 500 rows at a time"), commit: z.boolean().optional() });
 export const importSchema = z.object({ rows: z.array(z.record(z.string(), z.string())).min(1, "The file has no rows").max(300, "Import at most 300 people at a time"), commit: z.boolean().optional() });
 
 export const inlineCommentSchema = z.object({ versionId: objectId, line: z.number().int().min(1).max(100_000), text: z.string().trim().min(1).max(2000) });

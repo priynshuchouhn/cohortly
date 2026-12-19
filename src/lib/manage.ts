@@ -122,7 +122,7 @@ export async function removeMaterial(user: SessionUser, moduleId: string, type: 
 
 type ProblemInput = z.infer<typeof assignmentSchema>["problems"][number];
 
-async function withPoints(institutionId: string, problems: ProblemInput[]) {
+export async function withPoints(institutionId: string, problems: ProblemInput[]) {
   const { points } = await getSettings(institutionId);
   const defaults = { EASY: points.easy, MEDIUM: points.medium, HARD: points.hard };
   return problems.map(p => ({ title: p.title, url: p.url || undefined, difficulty: p.difficulty, kind: p.kind ?? "CODE", hints: p.hints ?? [], tags: [...new Set((p.tags ?? []).map(t => t.toLowerCase()))], points: p.points ?? defaults[p.difficulty] }));
