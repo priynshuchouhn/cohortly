@@ -22,8 +22,8 @@ export default async function JournalPage() {
       {entries.length === 0 ? (
         <div className="panel empty"><h2>No entries yet</h2><p>When a solution comes back with changes requested, note what went wrong. After a few, the same mistakes start to show up, and those are the ones worth fixing.</p></div>
       ) : (
-        <>
-          <section className="panel" style={{ marginBottom: 16 }}>
+        <div className="side-grid side-first">
+          <section className="panel">
             <div className="panel-head"><h2>What trips you up most</h2><span className="metric-note">{entries.length} {entries.length === 1 ? "entry" : "entries"}</span></div>
             <ul className="bar-list">
               {counts.map(c => <li key={c.category}><span>{c.category}</span><span className="track"><i style={{ width: `${(c.count / most) * 100}%` }} /></span><b>{c.count}</b></li>)}
@@ -43,7 +43,7 @@ export default async function JournalPage() {
               ))}
             </div>
           </section>
-        </>
+        </div>
       )}
     </>
   );

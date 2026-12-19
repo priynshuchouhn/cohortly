@@ -69,8 +69,8 @@ export default async function DoubtsPage() {
         )}
       />
       {doubts.length === 0 && <div className="panel empty"><h2>No doubts yet</h2><p>{student ? "Use Ask a doubt when something does not make sense. Nobody is marked down for asking." : "When a student asks a question on an assignment or session, it shows up here."}</p></div>}
-      {open.length > 0 && <><h2 className="section-title">Waiting for an answer · {open.length}</h2><div className="stack" style={{ marginBottom: 20 }}>{open.map(d => <Item key={d.id} d={d} student={student} />)}</div></>}
-      {rest.length > 0 && <><h2 className="section-title">Answered and resolved</h2><div className="stack">{rest.map(d => <Item key={d.id} d={d} student={student} />)}</div></>}
+      {open.length > 0 && <><h2 className="section-title">Waiting for an answer · {open.length}</h2><div className="card-grid" style={{ marginBottom: 20 }}>{open.map(d => <Item key={d.id} d={d} student={student} />)}</div></>}
+      {rest.length > 0 && <><h2 className="section-title">Answered and resolved</h2><div className="card-grid">{rest.map(d => <Item key={d.id} d={d} student={student} />)}</div></>}
     </>
   );
 }

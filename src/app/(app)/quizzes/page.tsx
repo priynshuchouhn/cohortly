@@ -65,7 +65,7 @@ export default async function Quizzes() {
         )}
       />
       {quizzes.length === 0 && <div className="panel empty"><h2>No quizzes yet</h2><p>{student ? "When your instructor publishes a quiz, it will appear here." : "Use New quiz to write a few multiple-choice questions. Students get their score as soon as they submit."}</p></div>}
-      <div className="stack">
+      <div className="card-grid">
         {quizzes.map(q => {
           const mine = byQuiz.get(String(q._id)) ?? [];
           const attempt = student ? mine[0] : undefined;

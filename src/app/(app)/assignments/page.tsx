@@ -77,7 +77,7 @@ export default async function Assignments() {
         ) : undefined}
       />
       {assignments.length === 0 && <div className="panel empty"><h2>No assignments yet</h2><p>{student ? "When your instructor sets work, it will appear here." : "Use New assignment to set problems for a cohort."}</p></div>}
-      <div className="stack">
+      <div className="card-grid">
         {assignments.map(a => {
           // Students are judged against their own deadline, including any extension and the late window.
           const mineWindow = student ? submissionWindow(a, me.id, settings.lateSubmissionDays) : null;

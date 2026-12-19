@@ -5,8 +5,7 @@ import { format } from "date-fns";
 import Link from "next/link";
 import { currentUser } from "@/lib/auth";
 import { eligibility, staffDashboard, studentDashboard } from "@/lib/services";
-import { ArrowRight, CalendarCheck, CircleCheck, ClipboardCheck, ListChecks, MessageSquareWarning, QrCode, Rocket, UserX } from "lucide-react";
-import { PageHeader } from "@/components/page-header";
+import { ArrowRight, BookOpen, CalendarCheck, CalendarDays, CalendarPlus, CircleCheck, ClipboardCheck, Flame, ListChecks, MessageSquareWarning, QrCode, Rocket, School, Star, Trophy, Users, UserX } from "lucide-react";
 import { LocalTime } from "@/components/date-time-input";
 import { nextSteps, type Step } from "@/lib/next-steps";
 import { Announcements } from "@/components/announcements";
@@ -30,13 +29,14 @@ export const dynamic = "force-dynamic";
 type Upcoming = { _id: string; title: string; startsAt: string; location?: string; cohortId?: { name?: string } };
 type ModuleState = { _id: unknown; name: string; verified: number; minimumVerified: number; unlocked: boolean; complete: boolean; remaining: number };
 
-function Metric({ label, value, note }: { label: string; value: React.ReactNode; note: string }) {
+function Metric({ label, value, note, href, icon: Icon, tone = "teal" }: { label: string; value: React.ReactNode; note: string; href: string; icon: typeof QrCode; tone?: "teal" | "amber" | "blue" | "violet" }) {
   return (
-    <div className="metric">
+    <Link className={`metric tone-${tone}`} href={href}>
+      <span className="metric-icon"><Icon aria-hidden="true" /></span>
       <span className="metric-label">{label}</span>
       <strong className="metric-value">{value}</strong>
       <span className="metric-note">{note}</span>
-    </div>
+    </Link>
   );
 }
 
@@ -81,27 +81,54 @@ export default async function Dashboard() {
 
   const askClass = student ? await feedbackDue(user) : null;
   return (
-    <>
-      <PageHeader title={`${greeting()}, ${user.name.split(" ")[0]}`} subtitle={headline} />
+    <div className="dash">
+      <header className="dash-hero">
+        <div className="dash-glow" aria-hidden="true" />
+        <div className="dash-hero-copy">
+          <span className="dash-date"><CalendarDays aria-hidden="true" />{format(new Date(), "EEEE, d MMMM")}</span>
+          <h1>{greeting()}, {user.name.split(" ")[0]}</h1>
+          <p>{headline}</p>
+          {level && progress && (
+            <div className="dash-chips">
+              <span><Star aria-hidden="true" />Level {level.number} · {level.name}</span>
+              {progress.summary.streak > 0 && <span><Flame aria-hidden="true" />{progress.summary.streak}-week streak</span>}
+            </div>
+          )}
+        </div>
+        <div className="dash-actions">
+          {student ? (
+            <>
+              <Link className="button" href="/attend"><QrCode aria-hidden="true" />Check in</Link>
+              <Link className="button ghost" href="/curriculum"><BookOpen aria-hidden="true" />Curriculum</Link>
+            </>
+          ) : (
+            <>
+              <Link className="button" href="/submissions"><ClipboardCheck aria-hidden="true" />Review queue</Link>
+              <Link className="button ghost" href="/calendar"><CalendarPlus aria-hidden="true" />Sessions</Link>
+            </>
+          )}
+        </div>
+      </header>
       {askReminders && <ReminderAsk email={user.email} />}
       <section className="grid metrics">
         {learner ? (
           <>
-            <Metric label="Sessions attended" value={learner.attendance} note="Since you joined" />
+            <Metric icon={CalendarCheck} href="/calendar" label="Sessions attended" value={learner.attendance} note="Since you joined" />
             <Metric
+              icon={Trophy} tone="amber" href="/leaderboard"
               label="Leaderboard rank"
               value={learner.rank ? `#${learner.rank}` : "—"}
               note={learner.rank ? `Out of ${learner.cohortSize} students · ${learner.verified} approved` : "Not enrolled in a cohort"}
             />
-            <Metric label="Upcoming sessions" value={upcoming.length} note="On your calendar" />
-            <Metric label="Problems left" value={learner.pending} note="To solve or revise" />
+            <Metric icon={CalendarDays} tone="blue" href="/calendar" label="Upcoming sessions" value={upcoming.length} note="On your calendar" />
+            <Metric icon={ListChecks} tone="violet" href="/assignments" label="Problems left" value={learner.pending} note="To solve or revise" />
           </>
         ) : (
           <>
-            <Metric label="Active students" value={staff!.students} note={user.role === "ADMIN" ? "Across the institution" : "In your cohorts"} />
-            <Metric label="Active cohorts" value={staff!.cohorts} note={user.role === "ADMIN" ? "Across the institution" : "That you teach"} />
-            <Metric label="Upcoming sessions" value={upcoming.length} note="On your calendar" />
-            <Metric label="Waiting for review" value={staff!.pending} note="Submissions to evaluate" />
+            <Metric icon={Users} href="/students" label="Active students" value={staff!.students} note={user.role === "ADMIN" ? "Across the institution" : "In your cohorts"} />
+            <Metric icon={School} tone="amber" href="/cohorts" label="Active cohorts" value={staff!.cohorts} note={user.role === "ADMIN" ? "Across the institution" : "That you teach"} />
+            <Metric icon={CalendarDays} tone="blue" href="/calendar" label="Upcoming sessions" value={upcoming.length} note="On your calendar" />
+            <Metric icon={ClipboardCheck} tone="violet" href="/submissions" label="Waiting for review" value={staff!.pending} note="Submissions to evaluate" />
           </>
         )}
       </section>
@@ -109,6 +136,7 @@ export default async function Dashboard() {
         <div className="home-main">
           {learning && learning.total > 0 && (
             <section className="panel continue-card" aria-labelledby="continue-title">
+              <div className="ring" style={{ "--p": learning.percent } as React.CSSProperties} aria-hidden="true"><span>{learning.percent}%</span></div>
               <div>
                 <h2 id="continue-title">{learning.current ? "Continue learning" : "Course material finished"}</h2>
                 {learning.current?.next
@@ -117,11 +145,11 @@ export default async function Dashboard() {
                 <div className="progress-meta"><span>Course progress</span><strong>{learning.percent}% · {learning.done} of {learning.total}</strong></div>
                 <div className="track"><span style={{ width: `${learning.percent}%` }} /></div>
               </div>
-              <Link className="button" href={learning.current ? `/curriculum/${learning.current.id}` : "/curriculum"}>{learning.current ? (learning.done ? "Continue" : "Start learning") : "Open curriculum"}</Link>
+              <Link className="button" href={learning.current ? `/curriculum/${learning.current.id}` : "/curriculum"}>{learning.current ? (learning.done ? "Continue" : "Start learning") : "Open curriculum"}<ArrowRight aria-hidden="true" /></Link>
             </section>
           )}
           {daily && student && <DailyCard daily={daily} canSolve />}
-              <h2 className="section-title">Do next</h2>
+          <h2 className="section-title">Do next{steps.length > 0 && <b>{steps.length}</b>}</h2>
           {steps.length ? (
             <div className="todo">
               {steps.map(step => {
@@ -147,7 +175,7 @@ export default async function Dashboard() {
             <div className="panel-head"><h2>Upcoming sessions</h2><Link className="link" href="/calendar">See all</Link></div>
             <div className="session-list">
               {upcoming.length ? upcoming.map(s => (
-                <article className="session" key={s._id}>
+                <article className={`session${format(new Date(s.startsAt), "yyyy-MM-dd") === format(new Date(), "yyyy-MM-dd") ? " today" : ""}`} key={s._id}>
                   <div className="date-tile"><strong>{format(new Date(s.startsAt), "dd")}</strong><span>{format(new Date(s.startsAt), "MMM")}</span></div>
                   <div><h3><Link className="row-link" href={`/sessions/${s._id}`}>{s.title}</Link></h3><p><LocalTime value={new Date(s.startsAt).toISOString()} /> · {s.location || "Online"}{student ? "" : ` · ${s.cohortId?.name ?? ""}`}</p></div>
                   <Link className="button secondary small" href={`/sessions/${s._id}`}>Details</Link>
@@ -193,6 +221,6 @@ export default async function Dashboard() {
           )}
         </aside>
       </section>
-    </>
+    </div>
   );
 }

@@ -49,7 +49,7 @@ export default async function MocksPage() {
         )}
       />
       {rounds.length === 0 && <div className="panel empty"><h2>No rounds yet</h2><p>{student ? "When your instructor starts a round, your partner will show up here." : "Use Start a round to pair up a cohort. With an odd number, one group has three people."}</p></div>}
-      <div className="stack">
+      <div className={student ? "card-grid" : "stack"}>
         {rounds.map(r => {
           const given = r.feedback.length;
           return (

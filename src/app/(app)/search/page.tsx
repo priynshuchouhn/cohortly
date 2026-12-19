@@ -28,7 +28,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
           ? <div className="panel empty"><h2>Nothing found for “{q}”</h2><p>Check the spelling, or try a shorter word such as a topic name.</p></div>
           : <>
               <p className="metric-note" role="status">{total} {total === 1 ? "result" : "results"} for “{q}”. Each group shows its first few matches.</p>
-              <div className="stack">{groups.map(g => (
+              <div className="card-grid">{groups.map(g => (
                 <section className="panel" key={g.label} aria-labelledby={`sr-${g.label}`}>
                   <div className="panel-head"><h2 id={`sr-${g.label}`}>{g.label}</h2><span className="muted">{g.hits.length}</span></div>
                   <ul className="search-hits">{g.hits.map((h, i) => (

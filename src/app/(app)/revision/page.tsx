@@ -17,7 +17,8 @@ export default async function RevisionPage() {
   return (
     <>
       <PageHeader title="Revision" subtitle={`Problems you solved come back after ${REVISION_GAPS.join(", ").replace(/, (\d+)$/, " and $1")} days. Solve each again from memory, without looking at your old code.`} />
-      <section className="panel" style={{ marginBottom: 16 }}>
+      <div className={later.length > 0 ? "side-grid" : "stack"}>
+      <section className="panel">
         <div className="panel-head"><h2>Due now</h2><span className="metric-note">{due.length} to do · {learned} learned for good</span></div>
         {due.length ? (
           <div className="review-list">
@@ -41,6 +42,7 @@ export default async function RevisionPage() {
           </div>
         </section>
       )}
+      </div>
     </>
   );
 }

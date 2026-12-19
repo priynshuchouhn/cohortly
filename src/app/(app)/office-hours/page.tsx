@@ -48,7 +48,8 @@ export default async function OfficeHoursPage() {
           </Modal>
         )} />
 
-      <section className="panel" aria-labelledby="oh-booked" style={{ marginBottom: 16 }}>
+      <div className="detail-pair wide-pair">
+      <section className="panel" aria-labelledby="oh-booked">
         <div className="panel-head"><h2 id="oh-booked">{student ? "Your bookings" : "Booked"}</h2></div>
         {booked.length === 0
           ? <p className="metric-note" style={{ margin: 0 }}>{student ? "You have no slot booked." : "No slot is booked yet."}</p>
@@ -85,6 +86,7 @@ export default async function OfficeHoursPage() {
               </li>
             ))}</ul>}
       </section>
+      </div>
     </>
   );
 }

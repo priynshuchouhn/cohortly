@@ -1486,3 +1486,127 @@ td.roomy { min-width: 190px; }
   .form-wrap { animation: rise-in .6s .05s cubic-bezier(.2, .7, .2, 1) both; }
 }
 @keyframes key-in { 0% { opacity: 0; transform: translateY(8px) scale(.9); } 6%, 88% { opacity: 1; transform: none; } 100% { opacity: 0; transform: none; } }
+
+/* ---------------------------------------------------------------- dashboard */
+
+.dash-hero { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 32px; margin-bottom: 18px; padding: 30px 32px; border-radius: 20px; color: #fff; background: linear-gradient(135deg, #062f2c, #0b4f4a 50%, #0f766e); box-shadow: 0 18px 44px rgba(11, 79, 74, .24); }
+.dash-hero::before { content: ""; position: absolute; inset: 0; z-index: -1; background-image: radial-gradient(rgba(255, 255, 255, .14) 1px, transparent 1px); background-size: 22px 22px; mask-image: linear-gradient(100deg, transparent 20%, #000 75%); }
+.dash-glow { position: absolute; z-index: -1; right: -120px; top: -220px; width: 520px; height: 520px; border-radius: 50%; background: radial-gradient(circle, rgba(45, 212, 191, .42), rgba(45, 212, 191, 0) 65%); }
+.dash-hero-copy { min-width: 0; }
+.dash-date { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: #a9e0d8; }
+.dash-date svg { width: 15px; height: 15px; }
+.dash-hero h1 { margin: 8px 0 6px; color: #fff; font-size: clamp(26px, 3vw, 34px); line-height: 1.15; letter-spacing: -.025em; }
+.dash-hero p { margin: 0; color: #cdebe7; font-size: 15.5px; }
+.dash-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.dash-chips span { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; background: rgba(255, 255, 255, .13); border: 1px solid rgba(255, 255, 255, .2); font-size: 13px; font-weight: 600; backdrop-filter: blur(4px); }
+.dash-chips svg { width: 15px; height: 15px; color: #fcd34d; }
+.dash-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.dash-actions .button { min-height: 42px; background: #fff; color: var(--primary-ink); }
+.dash-actions .button:hover { background: var(--primary-soft); }
+.dash-actions .button.ghost { background: rgba(255, 255, 255, .1); color: #fff; border-color: rgba(255, 255, 255, .4); }
+.dash-actions .button.ghost:hover { background: rgba(255, 255, 255, .2); border-color: #fff; }
+
+.dash .metric { position: relative; overflow: hidden; padding: 18px 18px 16px; border-radius: 16px; transition: transform .2s, box-shadow .2s, border-color .2s; --tone: var(--primary); --tone-soft: var(--primary-soft); }
+.dash .metric.tone-amber { --tone: #b45309; --tone-soft: #fdefc8; }
+.dash .metric.tone-blue { --tone: #0b4f8a; --tone-soft: #e0effd; }
+.dash .metric.tone-violet { --tone: #5b3fc4; --tone-soft: #ece8fd; }
+.dash .metric::after { content: ""; position: absolute; right: -34px; top: -34px; width: 110px; height: 110px; border-radius: 50%; background: var(--tone-soft); opacity: .55; transition: transform .3s; }
+.dash .metric:hover { transform: translateY(-3px); border-color: var(--line-strong); box-shadow: 0 14px 30px rgba(15, 23, 42, .09); }
+.dash .metric:hover::after { transform: scale(1.25); }
+.dash .metric > * { position: relative; z-index: 1; }
+.metric-icon { display: grid; place-items: center; width: 38px; height: 38px; margin-bottom: 8px; border-radius: 11px; background: var(--tone-soft); color: var(--tone); }
+.metric-icon svg { width: 19px; height: 19px; }
+.dash .metric-value { font-size: 30px; }
+
+.dash .panel, .dash .level-card, .dash .todo-item { border-radius: 16px; }
+.dash .section-title { display: flex; align-items: center; gap: 8px; }
+.dash .section-title b { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: var(--primary); color: #fff; font-size: 12px; letter-spacing: 0; }
+.dash .todo-item { transition: transform .2s, box-shadow .2s, border-color .2s; }
+.dash .todo-item:hover { transform: translateX(3px); box-shadow: 0 10px 24px rgba(15, 23, 42, .08); }
+.dash .todo-go svg { transition: transform .2s; }
+.dash .todo-item:hover .todo-go svg { transform: translateX(4px); }
+.dash .todo-icon { width: 42px; height: 42px; border-radius: 12px; }
+
+.dash .continue-card { gap: 20px; padding: 22px; background: linear-gradient(120deg, #eef8f6, var(--surface) 55%); border-color: #cfe8e3; }
+.dash .continue-card .button svg { transition: transform .2s; }
+.dash .continue-card .button:hover svg { transform: translateX(3px); }
+@property --p { syntax: "<number>"; inherits: true; initial-value: 0; }
+.ring, .dash .continue-card > .ring { flex: none; display: grid; gap: 0; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: conic-gradient(var(--primary) calc(var(--p) * 1%), #d5e9e5 0); }
+.ring span { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: var(--surface); color: var(--ink); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.dash .date-tile { padding: 8px 4px; border-radius: 12px; }
+.dash .session.today .date-tile { background: var(--primary); color: #fff; box-shadow: 0 8px 18px rgba(15, 118, 110, .3); }
+.dash .level-card { background: linear-gradient(120deg, #eef8f6, var(--surface) 60%); border-color: #cfe8e3; transition: transform .2s, box-shadow .2s; }
+.dash a:hover > .level-card { transform: translateY(-2px); box-shadow: 0 12px 28px rgba(15, 23, 42, .09); }
+.dash .level-badge { background: linear-gradient(135deg, #0f766e, #14b8a6); box-shadow: 0 8px 18px rgba(15, 118, 110, .3); }
+.dash .all-clear { border-radius: 16px; padding: 16px 18px; }
+
+@media (max-width: 700px) {
+  .dash-hero { padding: 22px 20px; border-radius: 16px; }
+  .dash-actions { width: 100%; }
+  .dash-actions .button { flex: 1; }
+  .dash .continue-card { flex-wrap: wrap; }
+  .dash .continue-card > .button { width: 100%; }
+  .ring, .dash .continue-card > .ring { width: 60px; height: 60px; }
+  .ring span { width: 46px; height: 46px; font-size: 13px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dash-hero, .dash .metric, .dash .home-main > *, .dash .home-side > * { animation: rise-in .55s cubic-bezier(.2, .7, .2, 1) both; }
+  .dash .metric:nth-child(1) { animation-delay: .06s; }
+  .dash .metric:nth-child(2) { animation-delay: .12s; }
+  .dash .metric:nth-child(3) { animation-delay: .18s; }
+  .dash .metric:nth-child(4) { animation-delay: .24s; }
+  .dash .home-main > *, .dash .home-side > * { animation-delay: .3s; }
+  .dash .home-side > :nth-child(n + 2) { animation-delay: .38s; }
+  .dash-glow { animation: glow 12s ease-in-out infinite alternate; }
+  .dash .track span { transform-origin: left; animation: grow .9s .45s cubic-bezier(.2, .7, .2, 1) both; }
+  .ring { animation: ring-fill 1.1s .35s cubic-bezier(.2, .7, .2, 1) both; }
+}
+@keyframes ring-fill { from { --p: 0; } }
+
+/* Dashboard columns follow the room the dashboard itself has (not the window), so the sidebar is accounted for. */
+.dash { container: dash / inline-size; }
+.dash .todo { align-items: stretch; }
+.dash .home-side > a { display: block; }
+.dash .home-side .level-card { margin-bottom: 0; }
+/* Wide: tasks on the left, panels on the right, and the task rows themselves in two columns once they fit. */
+@container dash (min-width: 800px) {
+  .dash .home-grid { grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: 20px; }
+}
+@container dash (min-width: 1120px) {
+  .dash .todo { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash .todo-go span { display: none; }
+  .dash .todo-item:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+/* Medium: one main column, but the task rows and the side panels each sit two across. */
+@container dash (min-width: 560px) and (max-width: 799.98px) {
+  .dash .home-grid { grid-template-columns: minmax(0, 1fr); }
+  .dash .todo { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dash .todo-go span { display: none; }
+  .dash .todo-item:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .dash .home-side { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .dash .home-side > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .dash .home-side .session { grid-template-columns: auto minmax(0, 1fr); }
+  .dash .home-side .session .button { display: none; }
+}
+@container dash (max-width: 559.98px) {
+  .dash .home-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.dash .home-side .announcements { margin-bottom: 0; }
+
+/* --------------------------------------------- two-column page layouts */
+
+/* A list of cards: two across when each can be at least 340px wide, otherwise one. Never more than two. */
+.card-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, max(340px, calc(50% - 8px))), 1fr)); }
+.card-grid > * { min-width: 0; }
+.card-grid > .panel { display: flex; flex-direction: column; }
+.card-grid > .panel > .actions:last-child, .card-grid > .panel > p.actions { margin-top: auto !important; padding-top: 10px; }
+/* A main panel with a narrower one beside it; they stack when the narrow one would drop under 300px. */
+.side-grid { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.side-grid > * { flex: 1 1 300px; min-width: 0; }
+.side-grid > :first-child { flex: 2 1 380px; }
+.side-grid.side-first > :first-child { flex: 1 1 300px; }
+.side-grid.side-first > :last-child { flex: 2 1 380px; }
+.side-grid .bar-list li { grid-template-columns: minmax(90px, 130px) 1fr 32px; }
+.detail-pair.wide-pair { grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); align-items: start; }
