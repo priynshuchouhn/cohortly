@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { PageHeader } from "@/components/page-header";
+import { Bell, Building2, CalendarDays, ClipboardCheck, ListChecks, Mail, MonitorSmartphone, ScrollText, Settings, ShieldCheck, Smartphone, Trophy, UserCog } from "lucide-react";
 import { ApiForm } from "@/components/api-form";
 import { CalendarLink, DeviceSettings } from "@/components/device-settings";
 import { currentUser } from "@/lib/auth";
@@ -25,28 +25,36 @@ export default async function SettingsPage() {
   );
 
   return (
-    <>
-      <PageHeader title="Settings" subtitle={admin ? `${settings.name} and this device` : "This device and your calendar"} action={admin ? <Link className="button secondary" href="/audit">Audit log</Link> : undefined} />
+    <div className="dash settings-shell">
+      <header className="dash-hero">
+        <div className="dash-glow" aria-hidden="true" />
+        <div>
+          <span className="dash-date"><Settings aria-hidden="true" />Settings</span>
+          <h1>{admin ? settings.name : "Your settings"}</h1>
+          <p>{admin ? "How Cohortly reaches you, and the rules shared across your institution." : "How Cohortly reaches you on this device, and your calendar."}</p>
+        </div>
+        {admin && <div className="dash-actions export-actions"><Link className="button ghost" href="/audit"><ScrollText aria-hidden="true" />Audit log</Link></div>}
+      </header>
       <div className="settings-page">
         <section className="settings-group" aria-labelledby="personal-settings-heading">
           <div className="settings-group-head">
-            <div><h2 id="personal-settings-heading">Your connections</h2><p>Choose how Cohortly reaches you on this device.</p></div>
+            <span className="group-icon" aria-hidden="true"><UserCog /></span><div><h2 id="personal-settings-heading">Your connections</h2><p>Choose how Cohortly reaches you on this device.</p></div>
           </div>
           <div className="settings-grid settings-grid-personal">
             <section className="panel settings-card">
-              <div className="panel-head"><h2>This device</h2></div>
+              <div className="panel-head"><h2><span className="head-icon"><MonitorSmartphone aria-hidden="true" /></span>This device</h2></div>
               <DeviceSettings vapidKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY ? process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY : undefined} />
             </section>
             <section className="panel settings-card">
-              <div className="panel-head"><h2>Phone notifications with ntfy</h2></div>
+              <div className="panel-head"><h2><span className="head-icon"><Smartphone aria-hidden="true" /></span>Phone notifications with ntfy</h2></div>
               <NtfySetup initial={(await User.findById(me.id).select("+ntfyTopic").lean())?.ntfyTopic} server={ntfyServer()} enabled={ntfyEnabled()} />
             </section>
             <section className="panel settings-card">
-              <div className="panel-head"><h2>Email</h2></div>
+              <div className="panel-head"><h2><span className="head-icon"><Mail aria-hidden="true" /></span>Email</h2></div>
               <EmailToggle initial={account?.emailNotifications !== false} reminders={account?.emailReminders === true} configured={mailConfigured()} />
             </section>
             <section className="panel settings-card">
-              <div className="panel-head"><h2>Calendar feed</h2></div>
+              <div className="panel-head"><h2><span className="head-icon"><CalendarDays aria-hidden="true" /></span>Calendar feed</h2></div>
               <CalendarLink exists={Boolean(account?.calendarToken)} />
             </section>
           </div>
@@ -55,17 +63,17 @@ export default async function SettingsPage() {
         {admin && (
           <section className="settings-group" aria-labelledby="institution-settings-heading">
             <div className="settings-group-head">
-              <div><h2 id="institution-settings-heading">Institution policy</h2><p>Rules shared across every cohort and course.</p></div>
+              <span className="group-icon" aria-hidden="true"><ShieldCheck /></span><div><h2 id="institution-settings-heading">Institution policy</h2><p>Rules shared across every cohort and course.</p></div>
             </div>
             <div className="settings-grid settings-grid-admin">
             <section className="panel settings-card settings-card-wide settings-card-institution">
-              <div className="panel-head"><h2>Institution</h2></div>
+              <div className="panel-head"><h2><span className="head-icon"><Building2 aria-hidden="true" /></span>Institution</h2></div>
               <ApiForm action="/api/institution" method="PATCH" submitLabel="Save" success="Settings saved">
                 <label className="field"><span>Name<b className="req" aria-hidden="true">*</b></span><input name="name" minLength={2} maxLength={120} required defaultValue={settings.name} /></label>
               </ApiForm>
             </section>
             <section className="panel settings-card">
-              <div className="panel-head"><h2>Attendance</h2></div>
+              <div className="panel-head"><h2><span className="head-icon"><ClipboardCheck aria-hidden="true" /></span>Attendance</h2></div>
               <ApiForm action="/api/institution" method="PATCH" submitLabel="Save attendance rules" success="Attendance rules saved">
                 {num("attendanceTokenSeconds", "QR code lifetime, in seconds", settings.attendanceTokenSeconds, 5, 120, "Shorter is harder to share")}
                 <div className="form-row">
@@ -75,7 +83,7 @@ export default async function SettingsPage() {
               </ApiForm>
             </section>
             <section className="panel settings-card">
-              <div className="panel-head"><h2>Reminders</h2></div>
+              <div className="panel-head"><h2><span className="head-icon"><Bell aria-hidden="true" /></span>Reminders</h2></div>
               <ApiForm action="/api/institution" method="PATCH" submitLabel="Save reminders" success="Reminders saved">
                 {num("reminderHours", "Remind students before a deadline, hours", settings.reminderHours, 1, 168)}
                 {num("staleReviewDays", "Nudge instructors when a submission has waited, days", settings.staleReviewDays, 1, 30)}
@@ -83,7 +91,7 @@ export default async function SettingsPage() {
               </ApiForm>
             </section>
             <section className="panel settings-card">
-              <div className="panel-head"><h2>Points and late work</h2></div>
+              <div className="panel-head"><h2><span className="head-icon"><Trophy aria-hidden="true" /></span>Points and late work</h2></div>
               <ApiForm action="/api/institution" method="PATCH" submitLabel="Save scoring" success="Scoring saved">
                 <div className="form-row form-row-three">
                   {num("points.easy", "Easy", settings.points.easy, 0, 1000)}
@@ -98,7 +106,7 @@ export default async function SettingsPage() {
               </ApiForm>
             </section>
             <section className="panel settings-card">
-              <div className="panel-head"><h2>Evaluation rubric</h2></div>
+              <div className="panel-head"><h2><span className="head-icon"><ListChecks aria-hidden="true" /></span>Evaluation rubric</h2></div>
               <ApiForm action="/api/institution" method="PATCH" submitLabel="Save rubric" success="Rubric saved">
                 <label className="field"><span>Criteria<b className="req" aria-hidden="true">*</b></span><span className="optional">one per line, written as “Label: maximum score”</span>
                   <textarea name="rubric" data-lines="" rows={5} required defaultValue={settings.rubric.map(c => `${c.label}: ${c.max}`).join("\n")} />
@@ -110,6 +118,6 @@ export default async function SettingsPage() {
           </section>
         )}
       </div>
-    </>
+    </div>
   );
 }

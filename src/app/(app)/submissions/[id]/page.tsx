@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { format } from "date-fns";
-import { PageHeader } from "@/components/page-header";
+import { ChevronLeft, ClipboardList, Code2, Copy, FileCode2, History, ListChecks, MessageSquareText, PenLine, RotateCcw, Send, User as UserIcon, UsersRound } from "lucide-react";
 import { ApiForm } from "@/components/api-form";
 import { SolutionFields, type ProblemKind } from "@/components/solution-fields";
 import { ActionButton } from "@/components/action-button";
@@ -19,7 +19,9 @@ import { problemSlug } from "@/lib/leetcode";
 import { REVIEWABLE, submissionScope, submissionWindow } from "@/lib/services";
 import { objectId } from "@/lib/validation";
 
-import { StatusPill } from "@/components/status-pill";
+import { StatusPill, statusText } from "@/components/status-pill";
+// Stored in capitals; shown the way people write them.
+const LANGUAGE: Record<string, string> = { PYTHON: "Python", JAVASCRIPT: "JavaScript", TYPESCRIPT: "TypeScript", JAVA: "Java", CPP: "C++", C: "C", GO: "Go", RUST: "Rust", CSHARP: "C#", KOTLIN: "Kotlin", SWIFT: "Swift", TEXT: "Written answer" };
 export const dynamic = "force-dynamic";
 
 type Evaluation = { marks?: number; rubric?: { key: string; label: string; score: number; max: number }[]; comments?: string; evaluatedAt?: Date; evaluatorId?: { name?: string } };
@@ -30,9 +32,9 @@ const stamp = (d: Date) => format(new Date(d), "d MMM yyyy, h:mm a");
 
 function Feedback({ evaluation, heading }: { evaluation: Evaluation; heading: string }) {
   return (
-    <div className="feedback">
-      <strong>{heading} · {evaluation.marks}/100</strong>
-      {evaluation.rubric?.length ? <div className="rubric-scores">{evaluation.rubric.map(c => <span key={c.key}>{c.label} <b>{c.score}/{c.max}</b></span>)}</div> : null}
+    <div className="feedback scored">
+      <div className="feedback-top"><strong>{heading}</strong><span className="feedback-marks"><b>{evaluation.marks}</b>/100</span></div>
+      {evaluation.rubric?.length ? <div className="rubric-lines">{evaluation.rubric.map(c => <div key={c.key}><span>{c.label}</span><span className="track" aria-hidden="true"><span style={{ width: `${c.max ? Math.max(0, Math.min(100, (c.score / c.max) * 100)) : 0}%` }} /></span><b>{c.score}/{c.max}</b></div>)}</div> : null}
       {evaluation.comments}
       <div className="metric-note" style={{ marginTop: 6 }}>
         {evaluation.evaluatorId?.name ? `${evaluation.evaluatorId.name} · ` : ""}{evaluation.evaluatedAt ? stamp(evaluation.evaluatedAt) : ""}
@@ -84,19 +86,40 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
   const flags: { score: number; otherSubmissionId?: { _id: unknown; studentId?: { name?: string } } }[] = student ? [] : item.similarityFlags ?? [];
 
   return (
-    <>
-      <PageHeader
-        title={problem?.title ?? "Submission"}
-        subtitle={`${item.assignmentId?.title ?? "Assignment"}${reviewing ? " · peer review" : student ? "" : ` · ${item.studentId?.name}`}`}
-        back={{ href: "/submissions", label: student ? "My submissions" : "Review queue" }}
-      />
+    <div className="module-page submission-page">
+      <header className={`module-hero${status === "REJECTED" ? " cancelled" : ""}`}>
+        <div className="dash-glow" aria-hidden="true" />
+        <div className="module-hero-main">
+          <Link className="back-link" href="/submissions"><ChevronLeft aria-hidden="true" />{student ? "My submissions" : "Review queue"}</Link>
+          <div className="module-hero-title">
+            <span className="module-num" aria-hidden="true"><FileCode2 /></span>
+            <div>
+              <span className="session-status">{reviewing ? "Peer review" : statusText(status)}</span>
+              <h1>{problem?.title ?? "Submission"}</h1>
+            </div>
+          </div>
+          <ul className="dash-chips">
+            <li><ClipboardList aria-hidden="true" />{item.assignmentId?.title ?? "Assignment"}</li>
+            {!student && !reviewing && <li><UserIcon aria-hidden="true" />{item.studentId?.name}</li>}
+            <li><Code2 aria-hidden="true" />{kind === "CODE" ? LANGUAGE[item.language] ?? item.language : kind === "LINK" ? "Project link" : "Written answer"}</li>
+            {!reviewing && <li><History aria-hidden="true" />{total} {total === 1 ? "attempt" : "attempts"}</li>}
+            {item.late && !reviewing && <li className="warn">Late</li>}
+          </ul>
+        </div>
+        {!reviewing && typeof item.evaluation?.marks === "number" && item.evaluation?.evaluatedAt && (
+          <div className="module-hero-side" role="status">
+            <div className="ring" style={{ "--p": Math.max(0, Math.min(100, item.evaluation.marks)) } as React.CSSProperties} aria-hidden="true"><span>{item.evaluation.marks}</span></div>
+            <div><strong>{item.evaluation.marks} out of 100</strong><span>{status === "APPROVED" ? "Approved" : status === "CHANGES_REQUESTED" ? "Changes were asked for" : "Mark from the latest review"}</span></div>
+          </div>
+        )}
+      </header>
       {student && !reviewing && status === "APPROVED" && <Celebrate scope={`approved:${me.id}`} achievements={[{ key: id, message: `Approved: ${problem?.title ?? "your solution"}` }]} seedFirst={false} />}
       <div className="detail-grid">
         <div className="stack">
           {versions.map((v, i) => (
-            <section className="panel" key={String(v._id)}>
+            <section className={`panel attempt${i === 0 ? " latest" : ""}`} key={String(v._id)}>
               <div className="panel-head">
-                <h2>Attempt {total - i}{i === 0 && total > 1 ? " (latest)" : ""}</h2>
+                <h2><span className="head-icon attempt-num" aria-hidden="true">{total - i}</span>Attempt {total - i}{i === 0 && total > 1 && <b className="count">latest</b>}</h2>
                 <span className="metric-note">{stamp(v.submittedAt)}</span>
               </div>
               {kind === "LINK" && <p className="work-link"><a className="link" href={v.link} target="_blank" rel="noreferrer">{v.link}</a><span className="metric-note">Opens in a new tab.</span></p>}
@@ -115,7 +138,7 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
         <aside className="stack">
           {reviewing && myReview.status === "PENDING" && (
             <section className="panel">
-              <div className="panel-head"><h2>Your review</h2></div>
+              <div className="panel-head"><h2><span className="head-icon"><PenLine aria-hidden="true" /></span>Your review</h2></div>
               <p className="prose" style={{ marginTop: 0 }}>Read the solution, then say what works and what you would change. Your classmate sees your comments but not your name.</p>
               <ApiForm action={`/api/peer-reviews/${myReview._id}`} submitLabel="Send review" success="Review sent" redirectTo="/submissions">
                 <label className="field"><span>Overall<b className="req" aria-hidden="true">*</b></span><select name="rating" data-number="" required defaultValue="">
@@ -128,12 +151,12 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
             </section>
           )}
           {reviewing && myReview.status === "DONE" && (
-            <section className="panel"><div className="panel-head"><h2>Your review</h2><span className="stars">{"★".repeat(myReview.rating ?? 0)}</span></div><p className="prose" style={{ marginTop: 0 }}>{myReview.comments}</p></section>
+            <section className="panel"><div className="panel-head"><h2><span className="head-icon"><PenLine aria-hidden="true" /></span>Your review</h2><span className="stars">{"★".repeat(myReview.rating ?? 0)}</span></div><p className="prose" style={{ marginTop: 0 }}>{myReview.comments}</p></section>
           )}
 
           {!reviewing && <section className="panel">
             <div className="panel-head">
-              <h2>Status</h2>
+              <h2><span className="head-icon"><ListChecks aria-hidden="true" /></span>Status</h2>
               <StatusPill status={status} />
             </div>
             <p className="meta">{item.late && <span className="pill amber">late{settings.latePenaltyPercent ? ` · ${settings.latePenaltyPercent}% fewer points` : ""}</span>}<span>{kind === "CODE" ? item.language : kind === "LINK" ? "project link" : "written answer"}</span><span>{versions.length} {versions.length === 1 ? "version" : "versions"}</span>{problem?.difficulty && <span>{problem.difficulty.toLowerCase()}</span>}</p>
@@ -150,7 +173,7 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
 
           {reviews.length > 0 && (
             <section className="panel">
-              <div className="panel-head"><h2>Peer review</h2></div>
+              <div className="panel-head"><h2><span className="head-icon"><UsersRound aria-hidden="true" /></span>Peer review</h2></div>
               <div className="stack" style={{ gap: 12 }}>
                 {reviews.map(r => (
                   <div className="feedback" key={String(r._id)}>
@@ -166,7 +189,7 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
 
           {flags.length > 0 && (
             <section className="panel">
-              <div className="panel-head"><h2>Similarity</h2><span className="pill amber">check manually</span></div>
+              <div className="panel-head"><h2><span className="head-icon"><Copy aria-hidden="true" /></span>Similarity</h2><span className="pill amber">check manually</span></div>
               <p className="prose" style={{ marginTop: 0 }}>The structure of this code closely matches other submissions for the same problem. Renaming variables does not change the score. This is a prompt to compare, not proof of copying.</p>
               <div className="problem-list">
                 {flags.map(f => (
@@ -181,7 +204,7 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
 
           {canEvaluate && (
             <section className="panel">
-              <div className="panel-head"><h2>Give feedback</h2></div>
+              <div className="panel-head"><h2><span className="head-icon"><MessageSquareText aria-hidden="true" /></span>Give feedback</h2></div>
               <ApiForm action={`/api/submissions/${id}/evaluate`} submitLabel="Send feedback" success="Feedback sent to the student" redirectTo="/submissions">
                 <label className="field"><span>Decision<b className="req" aria-hidden="true">*</b></span><select name="status" required defaultValue="">
                     <option value="" disabled>Choose…</option>
@@ -204,7 +227,7 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
 
           {!student && !reviewing && evaluated && (
             <section className="panel">
-              <div className="panel-head"><h2>Re-evaluate</h2></div>
+              <div className="panel-head"><h2><span className="head-icon"><RotateCcw aria-hidden="true" /></span>Re-evaluate</h2></div>
               <p className="prose" style={{ margin: "0 0 12px" }}>Puts this submission back in the queue. The current decision stays in the history and the change is recorded in the audit log.</p>
               <ActionButton action={`/api/submissions/${id}/reopen`} label="Reopen for evaluation" className="button secondary" confirm="Reopen this submission and withdraw the current decision?" success="Submission reopened" />
             </section>
@@ -212,7 +235,7 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
 
           {canResubmit && (
             <section className="panel">
-              <div className="panel-head"><h2>Submit a new version</h2></div>
+              <div className="panel-head"><h2><span className="head-icon"><Send aria-hidden="true" /></span>Submit a new version</h2></div>
               {window.late && <p className="error" style={{ margin: "0 0 12px" }}>The deadline has passed. A new version will be marked late{settings.latePenaltyPercent ? ` and earn ${settings.latePenaltyPercent}% fewer points` : ""}.</p>}
               <ApiForm action="/api/submissions" submitLabel="Submit new version" success="New version submitted for review">
                 <SolutionFields assignmentId={String(item.assignmentId._id)} problemId={String(item.problemId)} language={item.language} audioRequired={item.assignmentId.audioRequired} kind={kind} />
@@ -222,6 +245,6 @@ export default async function SubmissionDetail({ params }: { params: Promise<{ i
           {student && !reviewing && status !== "APPROVED" && deadlinePassed && <section className="panel"><p className="prose" style={{ marginTop: 0 }}>The deadline has passed, so new versions are closed.</p></section>}
         </aside>
       </div>
-    </>
+    </div>
   );
 }

@@ -57,7 +57,7 @@ export function ModuleOrder({ courseId, items }: { courseId: string; items: Item
 
   return (
     <div
-      className="grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))" }}
+      className="grid module-grid"
       // Letting go anywhere in the grid, the gaps included, keeps the new order; anywhere else, or Escape, puts it back.
       onDragOver={e => { if (dragging) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; } }}
       onDrop={e => { if (dragging) { e.preventDefault(); dropped.current = true; } }}

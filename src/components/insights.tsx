@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Sparkle } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUpRight, CalendarCheck, CircleCheck, ClipboardCheck, Clock, Gauge, Grid3x3, HeartPulse, History, Lightbulb, ListChecks, MessageSquareWarning, Repeat, Smile, Sparkle, Timer, Target, TriangleAlert, UsersRound } from "lucide-react";
 import type { Behaviour, Criterion, MasteryLevel, RiskLevel, StudentInsight } from "@/lib/insights";
 import { TIMING_LABEL, type TimingBucket, type Trend } from "@/lib/behaviour";
 import type { PulseWeek } from "@/lib/pulse";
@@ -18,17 +18,17 @@ export function RiskPill({ level }: { level: RiskLevel }) {
 export function AttentionList({ students, total }: { students: StudentInsight[]; total: number }) {
   return (
     <section className="panel" id="attention">
-      <div className="panel-head"><h2>Who needs attention</h2><span className="metric-note">{students.length} of {total} students</span></div>
+      <div className="panel-head"><h2><span className="head-icon"><TriangleAlert aria-hidden="true" /></span>Who needs attention</h2><span className="metric-note">{students.length} of {total} students</span></div>
       {students.length ? (
         <ul className="attention">
           {students.map(s => (
-            <li key={s.id}>
-              <div><strong><Link className="row-link" href={`/students/${s.id}`}>{s.name}</Link></strong><RiskPill level={s.risk.level} /></div>
+            <li key={s.id} className={`risk-${s.risk.level}`}>
+              <div><strong className="who"><span className="avatar" aria-hidden="true">{s.name.trim().charAt(0).toUpperCase()}</span><Link className="row-link" href={`/students/${s.id}`}>{s.name}</Link></strong><RiskPill level={s.risk.level} /></div>
               <ul>{s.risk.reasons.map(reason => <li key={reason}>{reason[0].toUpperCase() + reason.slice(1)}</li>)}</ul>
             </li>
           ))}
         </ul>
-      ) : <div className="all-clear" style={{ margin: 0 }}>Everyone in this cohort is on track.</div>}
+      ) : <div className="all-clear" style={{ margin: 0 }}><CircleCheck aria-hidden="true" />Everyone in this cohort is on track.</div>}
       <p className="metric-note" style={{ margin: "14px 0 0" }}>Based on recent attendance, missed deadlines, days without activity, work sent back and falling marks. Visible to staff only. Use it as a reason to talk to the student.</p>
     </section>
   );
@@ -41,7 +41,7 @@ export function MasteryGrid({ students, modules }: { students: StudentInsight[];
   const shown = modules.map((m, index) => ({ ...m, index })).filter(m => m.assigned > 0);
   return (
     <section className="panel" id="mastery">
-      <div className="panel-head"><h2>Topic mastery</h2><span className="metric-note">Approved problems out of those assigned</span></div>
+      <div className="panel-head"><h2><span className="head-icon"><Grid3x3 aria-hidden="true" /></span>Topic mastery</h2><span className="metric-note">Approved problems out of those assigned</span></div>
       {shown.length && students.length ? (
         <>
           <div className="heat-wrap">
@@ -95,7 +95,7 @@ export function RubricTable({ students, criteria, cohort }: { students: StudentI
   const scored = students.filter(s => Object.keys(s.rubric).length);
   return (
     <section className="panel" id="rubric">
-      <div className="panel-head"><h2>Rubric breakdown</h2><span className="metric-note">Average share of marks earned per criterion</span></div>
+      <div className="panel-head"><h2><span className="head-icon"><ListChecks aria-hidden="true" /></span>Rubric breakdown</h2><span className="metric-note">Average share of marks earned per criterion</span></div>
       {scored.length && criteria.length ? (
         <div className="heat-wrap">
           <table className="heat rubric">
@@ -134,22 +134,22 @@ export function StudentInsightPanel({ student, criteria, cohort }: { student: St
   const f = student.facts;
   const attended = f.sessions.filter(Boolean).length;
   return (
-    <section className="grid dashboard-grid" style={{ marginBottom: 16 }}>
-      <div className="panel">
-        <div className="panel-head"><h2>How they are doing</h2><RiskPill level={student.risk.level} /></div>
+    <section className="grid dashboard-grid insight-pair" style={{ marginBottom: 16 }}>
+      <div className={`panel risk-panel risk-${student.risk.level}`}>
+        <div className="panel-head"><h2><span className="head-icon"><HeartPulse aria-hidden="true" /></span>How they are doing</h2><RiskPill level={student.risk.level} /></div>
         {student.risk.reasons.length
-          ? <ul className="prose" style={{ margin: 0, paddingLeft: 18 }}>{student.risk.reasons.map(r => <li key={r}>{r[0].toUpperCase() + r.slice(1)}</li>)}</ul>
+          ? <ul className="prose reasons" style={{ margin: 0 }}>{student.risk.reasons.map(r => <li key={r}>{r[0].toUpperCase() + r.slice(1)}</li>)}</ul>
           : <p className="prose" style={{ margin: 0 }}>Nothing in attendance, deadlines, activity or marks suggests a problem.</p>}
         <dl className="facts">
-          <div><dt>Sessions attended</dt><dd>{f.sessions.length ? `${attended} of ${f.sessions.length}` : "None held yet"}</dd></div>
-          <div><dt>Due problems submitted</dt><dd>{f.dueProblems ? `${f.dueProblems - f.missedProblems} of ${f.dueProblems}` : "None due yet"}</dd></div>
-          <div><dt>Last active</dt><dd>{f.daysInactive === null ? "Never" : f.daysInactive === 0 ? "Today" : `${f.daysInactive} ${f.daysInactive === 1 ? "day" : "days"} ago`}</dd></div>
-          <div><dt>Waiting on changes</dt><dd>{f.openChanges}</dd></div>
+          <div><span aria-hidden="true"><CalendarCheck /></span><dt>Sessions attended</dt><dd>{f.sessions.length ? `${attended} of ${f.sessions.length}` : "None held yet"}</dd></div>
+          <div><span aria-hidden="true"><ClipboardCheck /></span><dt>Due problems submitted</dt><dd>{f.dueProblems ? `${f.dueProblems - f.missedProblems} of ${f.dueProblems}` : "None due yet"}</dd></div>
+          <div><span aria-hidden="true"><Clock /></span><dt>Last active</dt><dd>{f.daysInactive === null ? "Never" : f.daysInactive === 0 ? "Today" : `${f.daysInactive} ${f.daysInactive === 1 ? "day" : "days"} ago`}</dd></div>
+          <div><span aria-hidden="true"><MessageSquareWarning /></span><dt>Waiting on changes</dt><dd>{f.openChanges}</dd></div>
         </dl>
         <p className="metric-note" style={{ margin: "12px 0 0" }}>Only staff can see this panel.</p>
       </div>
       <div className="panel">
-        <div className="panel-head"><h2>Rubric strengths</h2><span className="metric-note">vs cohort average</span></div>
+        <div className="panel-head"><h2><span className="head-icon"><Gauge aria-hidden="true" /></span>Rubric strengths</h2><span className="metric-note">vs cohort average</span></div>
         {Object.keys(student.rubric).length ? (
           <div className="rubric-bars">
             {criteria.filter(c => student.rubric[c.key]).map(c => (
@@ -205,14 +205,14 @@ export function BehaviourTable({ students }: { students: StudentInsight[] }) {
   if (!students.length) return null;
   return (
     <section className="panel" id="behaviour">
-      <div className="panel-head"><h2>How students work</h2><span className="metric-note">Last six weeks</span></div>
-      <div className="table-wrap">
+      <div className="panel-head"><h2><span className="head-icon"><UsersRound aria-hidden="true" /></span>How students work</h2><span className="metric-note">Last six weeks</span></div>
+      <div className="table-wrap sub-table">
         <table>
           <thead><tr><th>Student</th><th>Activity</th><th>Hands in</th><th>Attempts per problem</th><th>Hints used</th><th>Sure but wrong</th><th>Confidence</th></tr></thead>
           <tbody>
             {students.map(s => (
               <tr key={s.id}>
-                <td><strong><Link className="row-link" href={`/students/${s.id}`}>{s.name}</Link></strong></td>
+                <td><span className="who"><span className="avatar" aria-hidden="true">{s.name.trim().charAt(0).toUpperCase()}</span><Link className="row-link" href={`/students/${s.id}`}>{s.name}</Link></span></td>
                 <td><TrendSpark trend={s.behaviour.trend} /></td>
                 <td>{timingText(s.behaviour)}<div className="metric-note">{timingDetail(s.behaviour)}</div></td>
                 <td>{s.behaviour.attemptsPerProblem ?? "—"}</td>
@@ -234,16 +234,16 @@ export function PulsePanel({ weeks, notes }: { weeks: PulseWeek[]; notes: { name
   const any = weeks.some(w => w.count);
   return (
     <section className="panel" id="pulse">
-      <div className="panel-head"><h2>Weekly check-in</h2><span className="metric-note">1 to 5, cohort average</span></div>
+      <div className="panel-head"><h2><span className="head-icon"><Smile aria-hidden="true" /></span>Weekly check-in</h2><span className="metric-note">1 to 5, cohort average</span></div>
       {any ? (
-        <div className="table-wrap">
+        <div className="table-wrap sub-table">
           <table>
             <thead><tr><th>Week</th><th>Answers</th><th>How hard it felt</th><th>How confident they feel</th></tr></thead>
             <tbody>{weeks.filter(w => w.count).map(w => <tr key={w.week}><td>{w.label}</td><td>{w.count}</td><td>{w.difficulty ?? "—"}</td><td>{w.confidence ?? "—"}</td></tr>)}</tbody>
           </table>
         </div>
       ) : <div className="empty">No answers yet. Students are asked two questions on their home page once a week.</div>}
-      {notes.length > 0 && <ul className="prose" style={{ margin: "12px 0 0", paddingLeft: 18 }}>{notes.map((n, i) => <li key={i}><b>{n.name}:</b> {n.note}</li>)}</ul>}
+      {notes.length > 0 && <ul className="pulse-notes">{notes.map((n, i) => <li key={i}><b>{n.name}</b>{n.note}</li>)}</ul>}
     </section>
   );
 }
@@ -253,13 +253,13 @@ export function HabitsPanel({ student }: { student: StudentInsight }) {
   const b = student.behaviour;
   return (
     <section className="panel" style={{ marginBottom: 16 }}>
-      <div className="panel-head"><h2>How they work</h2><TrendSpark trend={b.trend} /></div>
+      <div className="panel-head"><h2><span className="head-icon"><Timer aria-hidden="true" /></span>How they work</h2><TrendSpark trend={b.trend} /></div>
       <dl className="facts">
-        <div><dt>Hands in</dt><dd>{timingText(b)}<span className="metric-note" style={{ display: "block" }}>{timingDetail(b)}</span></dd></div>
-        <div><dt>Attempts per problem</dt><dd>{b.attemptsPerProblem ?? "—"}</dd></div>
-        <div><dt>Hints used</dt><dd>{b.hints}</dd></div>
-        <div><dt>Sure but wrong</dt><dd>{b.sureButWrong}</dd></div>
-        <div><dt>Latest check-in</dt><dd>{b.pulse ? `Difficulty ${b.pulse.difficulty}/5 · confidence ${b.pulse.confidence}/5` : "Not answered"}{b.pulse?.note && <span className="metric-note" style={{ display: "block" }}>&ldquo;{b.pulse.note}&rdquo;</span>}</dd></div>
+        <div><span aria-hidden="true"><Timer /></span><dt>Hands in</dt><dd>{timingText(b)}<span className="metric-note" style={{ display: "block" }}>{timingDetail(b)}</span></dd></div>
+        <div><span aria-hidden="true"><Repeat /></span><dt>Attempts per problem</dt><dd>{b.attemptsPerProblem ?? "—"}</dd></div>
+        <div><span aria-hidden="true"><Lightbulb /></span><dt>Hints used</dt><dd>{b.hints}</dd></div>
+        <div><span aria-hidden="true"><Target /></span><dt>Sure but wrong</dt><dd>{b.sureButWrong}</dd></div>
+        <div><span aria-hidden="true"><Smile /></span><dt>Latest check-in</dt><dd>{b.pulse ? `Difficulty ${b.pulse.difficulty}/5 · confidence ${b.pulse.confidence}/5` : "Not answered"}{b.pulse?.note && <span className="metric-note" style={{ display: "block" }}>&ldquo;{b.pulse.note}&rdquo;</span>}</dd></div>
       </dl>
     </section>
   );
@@ -269,7 +269,7 @@ export function HabitsPanel({ student }: { student: StudentInsight }) {
 export function Timeline({ events }: { events: TimelineEvent[] }) {
   return (
     <section className="panel" style={{ marginBottom: 16 }}>
-      <div className="panel-head"><h2>Activity</h2><span className="metric-note">Latest {events.length}</span></div>
+      <div className="panel-head"><h2><span className="head-icon"><History aria-hidden="true" /></span>Activity</h2><span className="metric-note">Latest {events.length}</span></div>
       {events.length ? (
         <ol className="timeline">
           {events.map((e, i) => (

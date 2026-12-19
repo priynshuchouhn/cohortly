@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { CircleCheck, ExternalLink, FileText, Link2, LockKeyhole } from "lucide-react";
-import { PageHeader } from "@/components/page-header";
+import { ChevronLeft, CircleCheck, CircleHelp, CirclePlay, CodeXml, ExternalLink, EyeOff, FileText, Lightbulb, Link2, ListChecks, LockKeyhole, Target, Users, Check } from "lucide-react";
 import { Modal } from "@/components/modal";
 import { ApiForm } from "@/components/api-form";
 import { ActionButton } from "@/components/action-button";
@@ -103,25 +102,42 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
   const { lateSubmissionDays } = await getSettings(me.institutionId);
 
   return (
-    <>
-      <PageHeader
-        back={{ href: "/curriculum", label: "Curriculum" }}
-        title={mod.name}
-        subtitle={`Module ${mod.order}${mod.status === "DRAFT" ? " · draft, hidden from students" : ""}${mod.description ? ` · ${mod.description}` : ""}${usage && usage.students ? ` · opened by ${usage.viewed} of ${usage.students} students` : ""}`}
-        action={!student ? <ActionButton action={`/api/modules/${id}`} method="DELETE" label="Delete module" className="button secondary danger" confirm={`Delete "${mod.name}" with its notes, videos and practice questions? This cannot be undone.`} success="Module deleted" redirectTo="/curriculum" /> : undefined}
-      />
-      {locked && <p className="notice"><LockKeyhole aria-hidden="true" />This module is locked. Finish the module before it to open its assignments. You can still read the notes and watch the videos.</p>}
-      {student && learnItems.length > 0 && (
-        <div className="learn-bar" role="status">
-          <div className="progress-meta"><span>{learnDone === learnItems.length ? "You have finished everything in this module" : "Your progress in this module"}</span><strong>{learnDone} of {learnItems.length} done</strong></div>
-          <div className="track"><span style={{ width: `${(learnDone / learnItems.length) * 100}%` }} /></div>
+    <div className="module-page">
+      <header className="module-hero">
+        <div className="dash-glow" aria-hidden="true" />
+        <div className="module-hero-main">
+          <Link className="back-link" href="/curriculum"><ChevronLeft aria-hidden="true" />Curriculum</Link>
+          <div className="module-hero-title">
+            <span className="module-num" aria-hidden="true">{String(mod.order).padStart(2, "0")}</span>
+            <div>
+              <span className="dash-date">Module {mod.order}</span>
+              <h1>{mod.name}</h1>
+            </div>
+          </div>
+          {mod.description && <p>{mod.description}</p>}
+          <ul className="dash-chips">
+            <li><CirclePlay aria-hidden="true" />{videos.length} {videos.length === 1 ? "video" : "videos"}</li>
+            <li><FileText aria-hidden="true" />{notes.length + withNotes.reduce((n, c) => n + c.shared.length, 0)} notes</li>
+            <li><CodeXml aria-hidden="true" />{practice.length} practice</li>
+            <li><ListChecks aria-hidden="true" />{assignments.length} {assignments.length === 1 ? "assignment" : "assignments"}</li>
+            {mod.status === "DRAFT" && <li><EyeOff aria-hidden="true" />Draft, hidden from students</li>}
+            {usage && usage.students ? <li><Users aria-hidden="true" />Opened by {usage.viewed} of {usage.students} students</li> : null}
+          </ul>
         </div>
-      )}
+        {student && learnItems.length > 0 && (
+          <div className="module-hero-side" role="status">
+            <div className="ring" style={{ "--p": Math.round((learnDone / learnItems.length) * 100) } as React.CSSProperties} aria-hidden="true"><span>{Math.round((learnDone / learnItems.length) * 100)}%</span></div>
+            <div><strong>{learnDone} of {learnItems.length} done</strong><span>{learnDone === learnItems.length ? "You have finished everything in this module" : "Your progress in this module"}</span></div>
+          </div>
+        )}
+        {!student && <div className="dash-actions"><ActionButton action={`/api/modules/${id}`} method="DELETE" label="Delete module" className="button ghost danger" confirm={`Delete "${mod.name}" with its notes, videos and practice questions? This cannot be undone.`} success="Module deleted" redirectTo="/curriculum" /></div>}
+      </header>
+      {locked && <p className="notice"><LockKeyhole aria-hidden="true" />This module is locked. Finish the module before it to open its assignments. You can still read the notes and watch the videos.</p>}
       <div className="detail-grid">
         <div className="grid" style={{ gap: 16 }}>
           <section className="panel">
             <div className="panel-head">
-              <h2>Videos</h2>
+              <h2><span className="head-icon"><CirclePlay aria-hidden="true" /></span>Videos{videos.length > 0 && <b className="count">{videos.length}</b>}</h2>
               {!student && (
                 <Modal label="Add video" title="Add a YouTube video" link>
                   <ApiForm action={action} submitLabel="Add video" success="Video added">
@@ -148,7 +164,7 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
 
           <section className="panel">
             <div className="panel-head">
-              <h2>Notes</h2>
+              <h2><span className="head-icon"><FileText aria-hidden="true" /></span>Notes</h2>
               {!student && (
                 <Modal label="Add notes" title="Add notes" link>
                   <ApiForm action={action} submitLabel="Add notes" success="Notes added">
@@ -197,9 +213,9 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
 
           {quizzes.length > 0 && (
             <section className="panel">
-              <div className="panel-head"><h2>Quizzes</h2>{!student && <Link className="link" href="/quizzes">Manage quizzes</Link>}</div>
+              <div className="panel-head"><h2><span className="head-icon"><CircleHelp aria-hidden="true" /></span>Quizzes</h2>{!student && <Link className="link" href="/quizzes">Manage quizzes</Link>}</div>
               {quizzes.map(q => (
-                <p key={String(q._id)} style={{ display: "flex", justifyContent: "space-between", gap: 12, margin: "8px 0" }}>
+                <p className="quiz-row" key={String(q._id)}>
                   <Link className="link" href={`/quizzes/${q._id}`}>{q.title}</Link>
                   <span className="metric-note">{q.questions.length} {q.questions.length === 1 ? "question" : "questions"}{q.timeLimitMinutes ? ` · ${q.timeLimitMinutes} min` : ""}{!student && q.status === "DRAFT" ? " · draft" : ""}</span>
                 </p>
@@ -208,7 +224,7 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
           )}
           <section className="panel">
             <div className="panel-head">
-              <h2>Assignments</h2>
+              <h2><span className="head-icon"><ListChecks aria-hidden="true" /></span>Assignments{assignments.length > 0 && <b className="count">{assignments.length}</b>}</h2>
               {!student && <Link className="link" href="/assignments">Manage assignments</Link>}
             </div>
             {assignments.length ? assignments.map(a => {
@@ -242,7 +258,7 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
         <aside className="grid" style={{ gap: 16 }}>
           {student && state && (
             <section className="panel">
-              <div className="panel-head"><h2>Your progress</h2>{state.complete ? <CircleCheck size={20} color="var(--ok)" aria-label="Complete" /> : null}</div>
+              <div className="panel-head"><h2><span className="head-icon"><Target aria-hidden="true" /></span>Your progress</h2>{state.complete ? <CircleCheck size={20} color="var(--ok)" aria-label="Complete" /> : null}</div>
               <div className="progress-row">
                 <div className="progress-meta"><span>Approved solutions</span><strong>{state.verified}/{target}</strong></div>
                 <div className="track"><span style={{ width: `${Math.min(100, (state.verified / target) * 100)}%` }} /></div>
@@ -251,13 +267,13 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
             </section>
           )}
           <section className="panel">
-            <div className="panel-head"><h2>What you will learn</h2></div>
-            {mod.objectives?.length ? <ul className="prose" style={{ margin: 0, paddingLeft: 18 }}>{mod.objectives.map((o: string) => <li key={o}>{o}</li>)}</ul> : <p className="prose" style={{ margin: 0 }}>No objectives listed.</p>}
+            <div className="panel-head"><h2><span className="head-icon"><Lightbulb aria-hidden="true" /></span>What you will learn</h2></div>
+            {mod.objectives?.length ? <ul className="module-goals" style={{ margin: 0 }}>{mod.objectives.map((o: string) => <li key={o}><Check aria-hidden="true" />{o}</li>)}</ul> : <p className="prose" style={{ margin: 0 }}>No objectives listed.</p>}
             {!student && <p className="metric-note" style={{ margin: "12px 0 0" }}>{target} approved {target === 1 ? "solution" : "solutions"} needed to complete. Edit this from the Curriculum page.</p>}
           </section>
           <section className="panel">
             <div className="panel-head">
-              <h2>Practice questions</h2>
+              <h2><span className="head-icon"><CodeXml aria-hidden="true" /></span>Practice questions{practice.length > 0 && <b className="count">{practice.length}</b>}</h2>
               {!student && (
                 <Modal label="Add question" title="Add a practice question" link>
                   <ApiForm action={action} submitLabel="Add question" success="Question added">
@@ -289,6 +305,6 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
           </section>
         </aside>
       </div>
-    </>
+    </div>
   );
 }

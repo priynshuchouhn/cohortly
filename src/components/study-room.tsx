@@ -204,7 +204,7 @@ export function StudyRoom({ initial, picks }: { initial: Room; picks: { assignme
         </section>
 
         <section className="panel study-now" aria-label="Studying now">
-          <div className="panel-head"><h2>Studying now</h2><Users size={18} aria-hidden="true" /></div>
+          <div className="panel-head"><h2><span className="head-icon"><Users aria-hidden="true" /></span>Studying now</h2><span className="live-tag"><i aria-hidden="true" />live</span></div>
           <p className="study-count"><strong>{others}</strong><span>{others === 1 ? "other student is" : "other students are"} in a focus block{run?.phase === "focus" ? ", plus you" : ""}</span></p>
           <ul className="study-kinds">
             {(Object.keys(KINDS) as Kind[]).map(k => { const { plural, Icon } = KINDS[k]; return <li key={k}><Icon size={16} aria-hidden="true" /><span>{plural}</span><b>{counts[k]}</b></li>; })}
@@ -231,7 +231,7 @@ export function StudyRoom({ initial, picks }: { initial: Room; picks: { assignme
         {COLUMNS.map(col => {
           const list = tasks.filter(t => t.status === col.status);
           return (
-            <section key={col.status} className={`kanban-col${dragOver === col.status ? " over" : ""}`} aria-label={col.title}
+            <section key={col.status} className={`kanban-col kanban-${col.status.toLowerCase()}${dragOver === col.status ? " over" : ""}`} aria-label={col.title}
               onDragOver={e => { e.preventDefault(); setDragOver(col.status); }} onDragLeave={() => setDragOver(null)}
               onDrop={e => { e.preventDefault(); setDragOver(null); const t = tasks.find(x => x.id === e.dataTransfer.getData("text/plain")); if (t) void move(t, col.status); }}>
               <h2>{col.title}<span>{list.length}</span></h2>

@@ -18,8 +18,7 @@ export default async function MyProgress() {
   return (
     <>
       <PageHeader title="My progress" subtitle={data.student.cohort ?? "Not enrolled in a cohort yet"} />
-      <PatternTable rows={await patternStats(me.institutionId, me.cohortId, me.id)} own />
-      <ProgressView data={data} celebrate />
+      <ProgressView data={data} celebrate after={<PatternTable rows={await patternStats(me.institutionId, me.cohortId, me.id)} own />} />
     </>
   );
 }

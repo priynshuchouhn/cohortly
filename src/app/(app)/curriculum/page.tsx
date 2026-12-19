@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { LockKeyhole, CircleCheck } from "lucide-react";
+import { ArrowRight, Check, CircleCheck, CirclePlay, CodeXml, EyeOff, FileText, Layers, Library, LockKeyhole, Target } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Modal } from "@/components/modal";
 import { ApiForm } from "@/components/api-form";
@@ -72,21 +72,27 @@ export default async function Curriculum({ searchParams }: { searchParams: Promi
   const cards = modules.map(m => {
     const target = Math.max(1, m.minimumVerified ?? 1);
     const verified = m.verified ?? 0;
+    const state = m.status === "DRAFT" ? "draft" : m.unlocked === false ? "locked" : m.complete ? "complete" : "active";
     return {
       id: String(m._id), name: m.name, node: (
-        <article className="panel module-card" key={String(m._id)} style={{ opacity: m.unlocked === false ? 0.8 : 1 }}>
-          <div className="panel-head">
-            <span className="actions"><span className="pill">Module {m.order}</span>{m.status === "DRAFT" && <span className="pill grey">draft</span>}</span>
-            {m.unlocked === false ? <LockKeyhole size={18} aria-label="Locked" /> : m.complete ? <CircleCheck size={20} color="#14805d" aria-label="Complete" /> : null}
-            {admin && (
-              <Modal label="Edit" title={`Edit ${m.name}`} link>
-                <ApiForm action={`/api/modules/${m._id}`} method="PATCH" submitLabel="Save changes" success="Module updated"><ModuleFields module={m} /></ApiForm>
-              </Modal>
-            )}
+        <article className={`panel module-card ${state}`} key={String(m._id)}>
+          <div className="module-top">
+            <span className="module-num" aria-label={`Module ${m.order}`}>{String(m.order).padStart(2, "0")}</span>
+            <span className="actions">
+              {state === "locked" && <span className="module-state"><LockKeyhole aria-hidden="true" />Locked</span>}
+              {state === "complete" && <span className="module-state"><CircleCheck aria-hidden="true" />Complete</span>}
+              {state === "active" && student && <span className="module-state">{verified > 0 || (learnt(m._id)?.done ?? 0) > 0 ? "In progress" : "Ready to start"}</span>}
+              {state === "draft" && <span className="module-state"><EyeOff aria-hidden="true" />Draft</span>}
+              {admin && (
+                <Modal label="Edit" title={`Edit ${m.name}`} link>
+                  <ApiForm action={`/api/modules/${m._id}`} method="PATCH" submitLabel="Save changes" success="Module updated"><ModuleFields module={m} /></ApiForm>
+                </Modal>
+              )}
+            </span>
           </div>
           <h2><Link className="row-link" href={`/curriculum/${m._id}`}>{m.name}</Link></h2>
-          <p style={{ color: "var(--muted)", fontSize: 13, lineHeight: 1.6 }}>{m.description}</p>
-          {m.objectives?.length ? <ul className="prose" style={{ paddingLeft: 18 }}>{m.objectives.map(o => <li key={o}>{o}</li>)}</ul> : null}
+          {m.description && <p className="module-desc">{m.description}</p>}
+          {m.objectives?.length ? <ul className="module-goals">{m.objectives.map(o => <li key={o}><Check aria-hidden="true" />{o}</li>)}</ul> : null}
           {student ? (
             <div className="progress-row">
               <div className="progress-meta"><span>Approved solutions</span><strong>{verified}/{target}</strong></div>
@@ -97,9 +103,14 @@ export default async function Curriculum({ searchParams }: { searchParams: Promi
               </>}
             </div>
           ) : (
-            <p className="metric-note">{target} approved {target === 1 ? "solution" : "solutions"} needed to complete</p>
+            <ul className="module-counts">
+              <li><FileText aria-hidden="true" />{m.notes?.length ?? 0} {m.notes?.length === 1 ? "note" : "notes"}</li>
+              <li><CirclePlay aria-hidden="true" />{m.videos?.length ?? 0} {m.videos?.length === 1 ? "video" : "videos"}</li>
+              <li><CodeXml aria-hidden="true" />{m.practice?.length ?? 0} practice</li>
+              <li><Target aria-hidden="true" />{target} to complete</li>
+            </ul>
           )}
-          <p className="module-open"><Link className="button secondary small" href={`/curriculum/${m._id}`}>{student ? "Open module" : "Notes, videos and practice"}</Link></p>
+          <p className="module-open"><Link className={`button small${state === "active" && student ? "" : " secondary"}`} href={`/curriculum/${m._id}`}>{student ? "Open module" : "Notes, videos and practice"}<ArrowRight aria-hidden="true" /></Link></p>
         </article>
       ),
     };
@@ -144,14 +155,27 @@ export default async function Curriculum({ searchParams }: { searchParams: Promi
       )}
       {!student && <p className="metric-note" style={{ margin: "-4px 0 16px" }}>{course.description ? `${course.description} ` : ""}Drag a module by the handle at its top to change the order. A course has its own modules, daily problems, rubric and level names. Each cohort studies one course; set that when you create or edit the cohort.</p>}
       {path && path.total > 0 && (
-        <div className="learn-bar" role="status">
-          <div className="progress-meta"><span>Your course progress</span><strong>{path.percent}% · {path.done} of {path.total} done</strong></div>
-          <div className="track"><span style={{ width: `${path.percent}%` }} /></div>
-          {path.current?.next && <p>Next up: <Link className="row-link" href={`/curriculum/${path.current.id}`}>{path.current.next.title}</Link> in {path.current.name}</p>}
-        </div>
+        <section className="course-hero" role="status" aria-label="Your course progress">
+          <div className="dash-glow" aria-hidden="true" />
+          <div className="ring" style={{ "--p": path.percent } as React.CSSProperties} aria-hidden="true"><span>{path.percent}%</span></div>
+          <div className="course-hero-copy">
+            <span className="dash-date"><Library aria-hidden="true" />{course.name}</span>
+            <h2>{path.current?.next ? <>Next up: {path.current.next.title}</> : "You have finished the course material"}</h2>
+            <p>{path.done} of {path.total} notes, videos and practice questions done · {modules.filter(m => m.complete).length} of {modules.length} modules complete{path.current ? ` · now in ${path.current.name}` : ""}</p>
+          </div>
+          {path.current && <div className="dash-actions"><Link className="button" href={`/curriculum/${path.current.id}`}>{path.done ? "Continue" : "Start learning"}<ArrowRight aria-hidden="true" /></Link></div>}
+        </section>
+      )}
+      {!student && modules.length > 0 && (
+        <ul className="stat-strip" aria-label="Course summary">
+          <li><span><Layers aria-hidden="true" /></span><strong>{modules.length}</strong>{modules.length === 1 ? "module" : "modules"}</li>
+          <li><span><CircleCheck aria-hidden="true" /></span><strong>{modules.filter(m => m.status !== "DRAFT").length}</strong>published</li>
+          <li><span><EyeOff aria-hidden="true" /></span><strong>{modules.filter(m => m.status === "DRAFT").length}</strong>in draft</li>
+          <li><span><FileText aria-hidden="true" /></span><strong>{modules.reduce((n, m) => n + (m.notes?.length ?? 0) + (m.videos?.length ?? 0) + (m.practice?.length ?? 0), 0)}</strong>notes, videos and questions</li>
+        </ul>
       )}
       {modules.length === 0 && <div className="panel empty">No modules have been published yet.</div>}
-      {student ? <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))" }}>{cards.map(c => c.node)}</div> : <ModuleOrder courseId={courseId} items={cards} />}
+      {student ? <div className="grid module-grid">{cards.map(c => c.node)}</div> : <div className="module-grid"><ModuleOrder courseId={courseId} items={cards} /></div>}
       {admin && (
         <section className="panel" style={{ marginTop: 16 }}>
           <div className="panel-head">

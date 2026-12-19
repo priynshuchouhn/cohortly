@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { KeyRound } from "lucide-react";
+import { Logo } from "@/components/logo";
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
 import { PasswordForm } from "@/components/password-form";
@@ -9,8 +11,10 @@ export default async function ChangePassword() {
   const user = await currentUser();
   if (!user) redirect("/login");
   return (
-    <main className="login-card" style={{ minHeight: "100vh" }}>
+    <main className="login-card auth-solo" style={{ minHeight: "100vh" }}>
       <div className="form-wrap">
+        <Link className="brand auth-brand" href="/"><Logo />Cohortly</Link>
+        <span className="checkin-badge auth-badge" aria-hidden="true"><KeyRound /></span>
         <h2>{user.mustChangePassword ? "Set your password" : "Change password"}</h2>
         <p>
           {user.mustChangePassword

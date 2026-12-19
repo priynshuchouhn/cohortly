@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { CircleCheck, CircleX, Clock, LayoutDashboard, LoaderCircle } from "lucide-react";
 
 type State = { kind: "working" } | { kind: "done"; status: string } | { kind: "error"; message: string };
 
@@ -21,7 +22,8 @@ export function MarkAttendance({ token }: { token: string }) {
   }, [token]);
 
   return (
-    <div className="panel empty" role="status">
+    <div className={`panel checkin-result ${state.kind === "working" ? "working" : state.kind === "error" ? "failed" : state.status === "LATE" ? "late" : "present"}`} role="status">
+      <span className="checkin-badge" aria-hidden="true">{state.kind === "working" ? <LoaderCircle /> : state.kind === "error" ? <CircleX /> : state.status === "LATE" ? <Clock /> : <CircleCheck />}</span>
       {state.kind === "working" && <h2>Recording your attendance…</h2>}
       {state.kind === "done" && (
         <>
@@ -36,7 +38,7 @@ export function MarkAttendance({ token }: { token: string }) {
           <p>Codes expire within seconds. Scan the code on the screen again.</p>
         </>
       )}
-      <p><Link className="link" href="/dashboard">Go to dashboard</Link></p>
+      {state.kind !== "working" && <Link className="button secondary" href="/dashboard"><LayoutDashboard aria-hidden="true" />Go to dashboard</Link>}
     </div>
   );
 }

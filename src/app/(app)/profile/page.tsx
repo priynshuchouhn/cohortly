@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { format } from "date-fns";
-import { Award, ExternalLink, KeyRound, Settings } from "lucide-react";
-import { PageHeader } from "@/components/page-header";
+import { Award, BookOpen, CalendarDays, ExternalLink, IdCard, KeyRound, Mail, Settings, ShieldCheck, TrendingUp, UserPen, Users } from "lucide-react";
 import { ApiForm } from "@/components/api-form";
 import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
@@ -35,25 +34,35 @@ export default async function ProfilePage() {
   ].filter(Boolean) as { label: string; href: string }[];
 
   return (
-    <>
-      <PageHeader title="My profile" subtitle="Your details and account" />
+    <div className="dash module-page profile-page">
+      <header className="module-hero">
+        <div className="dash-glow" aria-hidden="true" />
+        <div className="module-hero-main">
+          <div className="module-hero-title">
+            <span className="module-num hero-avatar" aria-hidden="true">{initials}</span>
+            <div>
+              <span className="session-status">{ROLE[me.role]}</span>
+              <h1>{account.name}</h1>
+            </div>
+          </div>
+          {account.bio && <p className="profile-bio">{account.bio}</p>}
+          <ul className="dash-chips">
+            <li><Mail aria-hidden="true" />{account.email}</li>
+            {cohort && <li><Users aria-hidden="true" />{cohort.name}</li>}
+            {course && <li><BookOpen aria-hidden="true" />{course.name}</li>}
+            {account.enrollmentDate && <li><CalendarDays aria-hidden="true" />Joined {format(new Date(account.enrollmentDate), "d MMM yyyy")}</li>}
+          </ul>
+        </div>
+        {links.length > 0 && (
+          <div className="dash-actions profile-links">
+            {links.map(l => <a key={l.label} className="button ghost" href={l.href} target="_blank" rel="noreferrer">{l.label}<ExternalLink aria-hidden="true" /></a>)}
+          </div>
+        )}
+      </header>
       <div className="detail-grid profile-grid">
         <div className="stack">
-          <section className="panel profile-card">
-            <div className="profile-avatar" aria-hidden="true">{initials}</div>
-            <div className="profile-who">
-              <h2>{account.name}</h2>
-              <p>{ROLE[me.role]}{cohort ? ` · ${cohort.name}` : ""}</p>
-              {account.bio && <p className="profile-bio">{account.bio}</p>}
-              {links.length > 0 && (
-                <p className="profile-links">
-                  {links.map(l => <a key={l.label} className="link" href={l.href} target="_blank" rel="noreferrer">{l.label}<ExternalLink aria-hidden="true" /></a>)}
-                </p>
-              )}
-            </div>
-          </section>
           <section className="panel">
-            <div className="panel-head"><h2>Edit profile</h2></div>
+            <div className="panel-head"><h2><span className="head-icon"><UserPen aria-hidden="true" /></span>Edit profile</h2></div>
             <ApiForm action="/api/account" method="PATCH" submitLabel="Save profile" success="Profile saved">
               <label className="field"><span>Full name<b className="req" aria-hidden="true">*</b></span><input name="name" required minLength={2} maxLength={80} defaultValue={account.name} autoComplete="name" /></label>
               <label className="field">About you<span className="optional">one or two lines</span><textarea name="bio" rows={3} maxLength={300} defaultValue={account.bio ?? ""} data-empty="null" /></label>
@@ -67,15 +76,15 @@ export default async function ProfilePage() {
         </div>
         <div className="stack">
           <section className="panel">
-            <div className="panel-head"><h2>Account</h2></div>
-            <dl className="kv">
+            <div className="panel-head"><h2><span className="head-icon"><IdCard aria-hidden="true" /></span>Account</h2></div>
+            <dl className="kv account-kv">
               <dt>Email</dt><dd>{account.email}</dd>
               <dt>Role</dt><dd>{ROLE[me.role]}</dd>
               {cohort && <><dt>Cohort</dt><dd>{cohort.name}</dd></>}
               {course && <><dt>Course</dt><dd>{course.name}</dd></>}
               {account.enrollmentDate && <><dt>Joined</dt><dd>{format(new Date(account.enrollmentDate), "d MMM yyyy")}</dd></>}
             </dl>
-            <p className="metric-note" style={{ margin: "12px 0 0" }}>Email, role and cohort are managed by your {student ? "instructor" : "administrator"}.</p>
+            <p className="notice managed-note"><ShieldCheck aria-hidden="true" /><span>Email, role and cohort are managed by your {student ? "instructor" : "administrator"}.</span></p>
             <div className="profile-actions">
               <Link className="button secondary small" href="/change-password"><KeyRound aria-hidden="true" />Change password</Link>
               <Link className="button secondary small" href="/settings"><Settings aria-hidden="true" />Notification settings</Link>
@@ -84,7 +93,7 @@ export default async function ProfilePage() {
           </section>
           {level && progress && (
             <section className="panel">
-              <div className="panel-head"><h2>Progress</h2><Link className="link" href="/progress">See all</Link></div>
+              <div className="panel-head"><h2><span className="head-icon"><TrendingUp aria-hidden="true" /></span>Progress</h2><Link className="link" href="/progress">See all</Link></div>
               <div className="level-card" style={{ boxShadow: "none", border: 0, padding: 0 }}>
                 <div className="level-badge"><span><span className="optional">Level</span>{level.number}</span></div>
                 <div className="level-body">
@@ -102,6 +111,6 @@ export default async function ProfilePage() {
           )}
         </div>
       </div>
-    </>
+    </div>
   );
 }

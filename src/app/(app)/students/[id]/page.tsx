@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
-import { PageHeader } from "@/components/page-header";
+import Link from "next/link";
+import { BookOpenCheck, ChevronLeft, Mail, Users } from "lucide-react";
 import { ProgressView } from "@/components/progress-view";
 import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
@@ -36,30 +37,48 @@ export default async function StudentProgress({ params }: { params: Promise<{ id
   const insight = insights?.students.find(s => s.id === id);
   const path = await learningPath({ id, institutionId: me.institutionId });
   return (
-    <>
-      <PageHeader
-        title={data.student.name}
-        subtitle={`${data.student.cohort ?? "No cohort"} · ${data.student.email}${data.student.status === "ACTIVE" ? "" : " · deactivated"}`}
-        back={{ href: "/students", label: "Students" }}
-        action={me.role === "ADMIN" ? (
-          <>
+    <div className="module-page session-page student-page">
+      <header className={`module-hero${data.student.status === "ACTIVE" ? "" : " cancelled"}`}>
+        <div className="dash-glow" aria-hidden="true" />
+        <div className="module-hero-main">
+          <Link className="back-link" href="/students"><ChevronLeft aria-hidden="true" />Students</Link>
+          <div className="module-hero-title">
+            <span className="module-num hero-avatar" aria-hidden="true">{data.student.name.trim().charAt(0).toUpperCase()}</span>
+            <div>
+              <span className="session-status">{data.student.status === "ACTIVE" ? "Active student" : "Deactivated"}</span>
+              <h1>{data.student.name}</h1>
+            </div>
+          </div>
+          <ul className="dash-chips">
+            <li><Users aria-hidden="true" />{data.student.cohort ?? "No cohort"}</li>
+            <li><Mail aria-hidden="true" />{data.student.email}</li>
+          </ul>
+        </div>
+        {path.total > 0 && (
+          <div className="module-hero-side" role="status">
+            <div className="ring" style={{ "--p": path.percent } as React.CSSProperties} aria-hidden="true"><span>{path.percent}%</span></div>
+            <div><strong>{path.done} of {path.total} done</strong><span>Course material ticked off</span></div>
+          </div>
+        )}
+        {me.role === "ADMIN" && (
+          <div className="dash-actions">
             {account && <EditPerson person={account} cohorts={cohorts} />}
             <ActionButton action={`/api/people/${id}`} method="DELETE" label="Delete student" className="button danger" redirectTo="/students" success="Student deleted"
               confirm={`Delete ${data.student.name} for good?\n\nThis removes their account, submissions, attendance, quiz attempts, notes and everything else they did. This cannot be undone.\n\nTo only stop them signing in, deactivate the account instead.`} />
-          </>
-        ) : undefined}
-      />
+          </div>
+        )}
+      </header>
       {insight && insights && <StudentInsightPanel student={insight} criteria={insights.criteria} cohort={insights.cohortRubric} />}
       {insight && <HabitsPanel student={insight} />}
       <Timeline events={await studentTimeline(me.institutionId, id)} />
       {path.total > 0 && (
-        <section className="panel" style={{ marginBottom: 16 }} aria-labelledby="material-title">
-          <div className="panel-head"><h2 id="material-title">Course material</h2><strong>{path.percent}% · {path.done} of {path.total} done</strong></div>
+        <section className="panel material-panel" style={{ marginBottom: 16 }} aria-labelledby="material-title">
+          <div className="panel-head"><h2 id="material-title"><span className="head-icon"><BookOpenCheck aria-hidden="true" /></span>Course material</h2><strong>{path.percent}% · {path.done} of {path.total} done</strong></div>
           <p className="prose" style={{ marginTop: 0 }}>Notes, videos and practice questions the student ticked as done. They mark these themselves, so read it as effort, not as proof.</p>
           <div className="material-rows">
             {path.modules.filter(m => m.total > 0).map(m => (
               <div className="progress-row" key={m.id}>
-                <div className="progress-meta"><span>Module {m.order}: {m.name}</span><strong>{m.done}/{m.total}</strong></div>
+                <div className="progress-meta"><span><b className="mod-n">{m.order}</b>{m.name}</span><strong>{m.done}/{m.total}</strong></div>
                 <div className="track learn"><span style={{ width: `${(m.done / m.total) * 100}%` }} /></div>
               </div>
             ))}
@@ -68,6 +87,6 @@ export default async function StudentProgress({ params }: { params: Promise<{ id
       )}
       <PatternTable rows={await patternStats(me.institutionId, person?.cohortId, id)} />
       <ProgressView data={data} />
-    </>
+    </div>
   );
 }

@@ -78,11 +78,12 @@ export function QuizRunner({ quizId, questionCount, minutes, resume }: { quizId:
     <form className="quiz" onSubmit={async e => { e.preventDefault(); if (done < paper.questions.length && !(await ask(`You have answered ${done} of ${paper.questions.length}. Submit anyway?`, { title: "Some questions are unanswered", confirmLabel: "Submit anyway" }))) return; submit(); }}>
       <div className={`quiz-bar${left !== null && left <= 60 ? " low" : ""}`} role="status">
         <span>{done} of {paper.questions.length} answered</span>
+        <span className="track" aria-hidden="true"><span style={{ width: `${(done / paper.questions.length) * 100}%` }} /></span>
         {left !== null && <span className="timer"><Clock aria-hidden="true" /> <span aria-label="Time left">{clock(left)}</span></span>}
       </div>
       {paper.questions.map((q, i) => (
         <fieldset className="panel quiz-question" key={q.id}>
-          <legend>Question {i + 1} <span className="optional">{q.points} {q.points === 1 ? "point" : "points"}</span></legend>
+          <legend className="question-head"><span className="head-icon attempt-num" aria-hidden="true">{i + 1}</span>Question {i + 1} <span className="optional">{q.points} {q.points === 1 ? "point" : "points"}</span></legend>
           <p className="prose">{q.text}</p>
           {q.options.map((option, j) => (
             <label className={`choice${answers[i] === j ? " picked" : ""}`} key={j}>

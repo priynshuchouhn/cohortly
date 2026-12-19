@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { GraduationCap, Layers, UserCheck, UserX } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { AddPerson, EditPerson, type PersonRow } from "@/components/people-forms";
 import { currentUser } from "@/lib/auth";
@@ -22,14 +23,22 @@ export default async function Instructors() {
   return (
     <>
       <PageHeader title="Instructors" subtitle={`${instructors.length} in your institution`} action={<AddPerson role="INSTRUCTOR" cohorts={cohorts} />} />
-      <div className="table-wrap">
+      {instructors.length > 0 && (
+        <ul className="stat-strip" aria-label="Summary">
+          <li><span><GraduationCap aria-hidden="true" /></span><strong>{instructors.length}</strong>{instructors.length === 1 ? "instructor" : "instructors"}</li>
+          <li><span><UserCheck aria-hidden="true" /></span><strong>{instructors.filter(p => p.status === "ACTIVE").length}</strong>active</li>
+          <li><span><Layers aria-hidden="true" /></span><strong>{instructors.filter(p => teaches(p).length > 0).length}</strong>teaching a cohort</li>
+          <li><span><UserX aria-hidden="true" /></span><strong>{instructors.filter(p => teaches(p).length === 0).length}</strong>without a cohort</li>
+        </ul>
+      )}
+      <div className="table-wrap sub-table people-table">
         <table>
           <thead><tr><th>Name</th><th>Cohorts</th><th>Account</th><th /></tr></thead>
           <tbody>
             {instructors.map(p => (
               <tr key={String(p._id)}>
-                <td><strong><Link className="row-link" href={`/instructors/${p._id}`}>{p.name}</Link></strong><br /><span className="metric-note">{p.email}</span></td>
-                <td>{teaches(p).length ? teaches(p).map((c, i) => <span key={String(c._id)}>{i > 0 && ", "}<Link className="row-link" href={`/cohorts/${c._id}`}>{c.name}</Link></span>) : <span className="metric-note">None yet</span>}</td>
+                <td><span className="who"><span className={`avatar${p.status === "ACTIVE" ? "" : " off"}`} aria-hidden="true">{p.name.trim().charAt(0).toUpperCase()}</span><span className="who-text"><strong><Link className="row-link" href={`/instructors/${p._id}`}>{p.name}</Link></strong><span className="metric-note">{p.email}</span></span></span></td>
+                <td>{teaches(p).length ? <span className="cohort-chips">{teaches(p).map(c => <Link key={String(c._id)} className="lang-chip" href={`/cohorts/${c._id}`}>{c.name}</Link>)}</span> : <span className="metric-note">None yet</span>}</td>
                 <td><span className={`pill ${p.status === "ACTIVE" ? "" : "grey"}`}>{p.status.toLowerCase()}</span></td>
                 <td><EditPerson person={p} cohorts={cohorts} link /></td>
               </tr>

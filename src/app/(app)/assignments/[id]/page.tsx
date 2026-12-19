@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
-import { PageHeader } from "@/components/page-header";
+import Link from "next/link";
+import { BookOpen, CalendarClock, ChevronLeft, ClockAlert, Hourglass, ListChecks, MessagesSquare, Trophy, UserCheck, Users, CalendarPlus } from "lucide-react";
 import { ApiForm } from "@/components/api-form";
 import { Modal } from "@/components/modal";
 import { ActionButton } from "@/components/action-button";
@@ -37,31 +38,51 @@ export default async function AssignmentDetail({ params }: { params: Promise<{ i
   const nameOf = new Map(students.map(s => [String(s._id), s.name]));
   const mine = student ? submissionWindow(assignment, me.id, settings.lateSubmissionDays) : null;
   const myExtension = extensions.find(e => String(e.studentId) === me.id);
+  const points = assignment.problems.reduce((n: number, p: { points?: number }) => n + (p.points ?? 0), 0);
+  // The banner greys out once the deadline has passed for the whole cohort (a student's own window decides for them).
+  const closedForAll = mine ? !mine.open : Boolean(assignment.deadline && new Date(assignment.deadline) < new Date());
 
   return (
-    <>
-      <PageHeader title={assignment.title} subtitle={`${assignment.moduleId?.name ?? "No module"} · ${assignment.cohortId?.name ?? ""}`} back={{ href: "/assignments", label: "Assignments" }} />
+    <div className="module-page assign-page">
+      <header className={`module-hero${closedForAll ? " cancelled" : ""}`}>
+        <div className="dash-glow" aria-hidden="true" />
+        <div className="module-hero-main">
+          <Link className="back-link" href="/assignments"><ChevronLeft aria-hidden="true" />Assignments</Link>
+          <div className="module-hero-title">
+            <span className="module-num" aria-hidden="true"><ListChecks /></span>
+            <div>
+              <span className="session-status">{mine ? (!mine.open ? "Closed for you" : mine.late ? "Open, counted as late" : "Open") : closedForAll ? "Deadline passed" : "Open"}</span>
+              <h1>{assignment.title}</h1>
+            </div>
+          </div>
+          <ul className="dash-chips">
+            <li><BookOpen aria-hidden="true" />{assignment.moduleId?.name ?? "No module"}</li>
+            {assignment.cohortId?.name && <li><Users aria-hidden="true" />{assignment.cohortId.name}</li>}
+            <li><ListChecks aria-hidden="true" />{assignment.problems.length} {assignment.problems.length === 1 ? "problem" : "problems"}</li>
+            <li><Trophy aria-hidden="true" />{points} points</li>
+          </ul>
+        </div>
+      </header>
       <div className="detail-grid">
         <section className="panel">
-          <div className="panel-head"><h2>Discussion</h2><span className="metric-note">Visible to everyone in the cohort</span></div>
+          <div className="panel-head"><h2><span className="head-icon"><MessagesSquare aria-hidden="true" /></span>Discussion</h2><span className="metric-note">Visible to everyone in the cohort</span></div>
           <Discussion targetType="ASSIGNMENT" targetId={id} threads={threads} canModerate={!student} />
         </section>
         <aside className="stack">
           <section className="panel">
-            <div className="panel-head"><h2>Deadline</h2></div>
-            <dl className="kv">
-              <dt>Due</dt><dd>{assignment.deadline ? <LocalTime value={new Date(assignment.deadline).toISOString()} /> : "No deadline"}</dd>
-              {myExtension?.deadline && <><dt>Your deadline</dt><dd><LocalTime value={new Date(myExtension.deadline).toISOString()} /> <span className="pill blue">extended</span></dd></>}
-              <dt>Late work</dt>
-              <dd>{settings.lateSubmissionDays ? `Accepted for ${settings.lateSubmissionDays} ${settings.lateSubmissionDays === 1 ? "day" : "days"} after the deadline${settings.latePenaltyPercent ? `, for ${settings.latePenaltyPercent}% fewer points` : ""}` : "Not accepted after the deadline"}</dd>
-              {mine && <><dt>For you</dt><dd>{!mine.open ? "Closed" : mine.late ? "Open, counted as late" : "Open"}</dd></>}
+            <div className="panel-head"><h2><span className="head-icon"><CalendarClock aria-hidden="true" /></span>Deadline</h2></div>
+            <dl className="info-tiles">
+              <div><span><CalendarClock aria-hidden="true" /></span><dt>Due</dt><dd>{assignment.deadline ? <LocalTime value={new Date(assignment.deadline).toISOString()} /> : "No deadline"}</dd></div>
+              {myExtension?.deadline && <div className="att-present"><span><CalendarPlus aria-hidden="true" /></span><dt>Your deadline, extended</dt><dd><LocalTime value={new Date(myExtension.deadline).toISOString()} /></dd></div>}
+              <div><span><ClockAlert aria-hidden="true" /></span><dt>Late work</dt><dd>{settings.lateSubmissionDays ? `Accepted for ${settings.lateSubmissionDays} ${settings.lateSubmissionDays === 1 ? "day" : "days"} after the deadline${settings.latePenaltyPercent ? `, for ${settings.latePenaltyPercent}% fewer points` : ""}` : "Not accepted after the deadline"}</dd></div>
+              {mine && <div className={!mine.open ? "att-absent" : mine.late ? "att-late" : "att-present"}><span><UserCheck aria-hidden="true" /></span><dt>For you</dt><dd>{!mine.open ? "Closed" : mine.late ? "Open, counted as late" : "Open"}</dd></div>}
             </dl>
-            {assignment.instructions && <p className="prose">{assignment.instructions}</p>}
+            {assignment.instructions && <p className="prose" style={{ marginBottom: 0 }}>{assignment.instructions}</p>}
           </section>
 
           {!student && (
             <section className="panel">
-              <div className="panel-head"><h2>Extensions</h2></div>
+              <div className="panel-head"><h2><span className="head-icon"><Hourglass aria-hidden="true" /></span>Extensions{extensions.length > 0 && <b className="count">{extensions.length}</b>}</h2></div>
               {extensions.length === 0 && <p className="prose" style={{ margin: "0 0 14px" }}>No one has an extension. Give a student their own deadline below.</p>}
               <div className="problem-list" style={{ marginBottom: extensions.length ? 14 : 0 }}>
                 {extensions.map(e => (
@@ -82,10 +103,10 @@ export default async function AssignmentDetail({ params }: { params: Promise<{ i
           )}
 
           <section className="panel">
-            <div className="panel-head"><h2>Problems</h2></div>
+            <div className="panel-head"><h2><span className="head-icon"><ListChecks aria-hidden="true" /></span>Problems<b className="count">{assignment.problems.length}</b></h2></div>
             <div className="problem-list">
               {assignment.problems.map((p: { _id: unknown; title?: string; url?: string; difficulty?: string; points?: number; hints?: string[]; tags?: string[] }) => (
-                <div className="problem" key={String(p._id)}>
+                <div className={`problem diff-${(p.difficulty ?? "easy").toLowerCase()}`} key={String(p._id)}>
                   <div><strong>{p.url ? <a className="row-link" href={p.url} target="_blank" rel="noreferrer">{p.title}</a> : p.title}</strong><span className="metric-note">{p.difficulty?.toLowerCase()} · {p.points ?? 0} points{p.hints?.length ? ` · ${p.hints.length} ${p.hints.length === 1 ? "hint" : "hints"}` : ""}</span>{p.tags?.length ? <div>{p.tags.map(t => <span className="tag" key={t}>{t}</span>)}</div> : null}</div>
                   {!student && (
                     <Modal label="Hints and tags" title={`Hints and tags: ${p.title}`} link>
@@ -103,6 +124,6 @@ export default async function AssignmentDetail({ params }: { params: Promise<{ i
           </section>
         </aside>
       </div>
-    </>
+    </div>
   );
 }

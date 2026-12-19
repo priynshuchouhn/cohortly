@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ArrowRight, CircleCheck, EyeOff, ListChecks, NotebookText, Users } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Modal } from "@/components/modal";
 import { ApiForm } from "@/components/api-form";
@@ -36,19 +37,29 @@ export default async function SheetsPage() {
       {sheets.length === 0
         ? <div className="panel"><div className="empty"><h2>No problem sheets yet</h2><p>{student ? "Your instructors have not shared a sheet yet." : "Create one and paste in the problems, one per line."}</p></div></div>
         : (
+          <>
+          <ul className="stat-strip" aria-label="Summary">
+            <li><span><NotebookText aria-hidden="true" /></span><strong>{sheets.length}</strong>{sheets.length === 1 ? "sheet" : "sheets"}</li>
+            <li><span><ListChecks aria-hidden="true" /></span><strong>{sheets.reduce((n, s) => n + s.total, 0)}</strong>problems in all</li>
+            {student
+              ? <><li><span><CircleCheck aria-hidden="true" /></span><strong>{sheets.reduce((n, s) => n + s.done, 0)}</strong>solved by you</li><li><span><NotebookText aria-hidden="true" /></span><strong>{sheets.filter(s => s.total > 0 && s.done === s.total).length}</strong>sheets finished</li></>
+              : <><li><span><Users aria-hidden="true" /></span><strong>{sheets.filter(s => s.started > 0).length}</strong>started by students</li><li><span><EyeOff aria-hidden="true" /></span><strong>{sheets.filter(s => s.status === "DRAFT").length}</strong>drafts</li></>}
+          </ul>
           <div className="sheet-grid">
             {sheets.map(s => (
-              <Link key={s.id} href={`/sheets/${s.id}`} className="panel sheet-card">
+              <Link key={s.id} href={`/sheets/${s.id}`} className={`panel sheet-card rich${s.status === "DRAFT" ? " draft" : student && s.total > 0 && s.done === s.total ? " complete" : ""}`}>
                 <span className="sheet-card-top">{s.tag ? <span className="sheet-tag">{s.tag}</span> : <span />}{s.status === "DRAFT" && <span className="pill grey">Draft</span>}</span>
                 <strong>{s.title}</strong>
                 {s.description && <span className="sheet-about">{s.description}</span>}
-                <span className="metric-note">{s.total} {s.total === 1 ? "problem" : "problems"}{s.total ? ` · ${s.easy} easy, ${s.medium} medium, ${s.hard} hard` : ""}</span>
+                <span className="sheet-counts"><b>{s.total} {s.total === 1 ? "problem" : "problems"}</b>{s.total > 0 && <span className="lc-counts" title={`${s.easy} easy, ${s.medium} medium, ${s.hard} hard`}><i className="easy">{s.easy}</i><i className="medium">{s.medium}</i><i className="hard">{s.hard}</i></span>}</span>
                 {student
                   ? <span className="sheet-progress"><span className="track" role="img" aria-label={`${s.done} of ${s.total} solved`}><span style={{ width: `${s.total ? (s.done / s.total) * 100 : 0}%` }} /></span><b>{s.done}/{s.total}</b></span>
-                  : <span className="metric-note">{s.started === 0 ? "No student has started it" : `${s.started} ${s.started === 1 ? "student has" : "students have"} started`}</span>}
+                  : <span className="metric-note sheet-started"><Users aria-hidden="true" />{s.started === 0 ? "No student has started it" : `${s.started} ${s.started === 1 ? "student has" : "students have"} started`}</span>}
+                <span className="sheet-open">Open sheet<ArrowRight aria-hidden="true" /></span>
               </Link>
             ))}
           </div>
+          </>
         )}
     </>
   );

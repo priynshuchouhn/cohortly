@@ -1,6 +1,6 @@
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ExternalLink } from "lucide-react";
-import { PageHeader } from "@/components/page-header";
+import { ChevronLeft, ExternalLink, ListChecks, NotebookText, Tag, Users } from "lucide-react";
 import { Modal } from "@/components/modal";
 import { ApiForm } from "@/components/api-form";
 import { ActionButton } from "@/components/action-button";
@@ -23,11 +23,33 @@ export default async function SheetPage({ params }: { params: Promise<{ id: stri
   const done = sheet.problems.filter(p => p.done).length;
   const action = `/api/sheets/${id}`;
   return (
-    <>
-      <PageHeader title={sheet.title} back={{ href: "/sheets", label: "Problem sheets" }}
-        subtitle={[sheet.tag, sheet.description, sheet.status === "DRAFT" ? "Draft, hidden from students" : null].filter(Boolean).join(" · ") || undefined}
-        action={!student && (
-          <>
+    <div className="dash module-page session-page sheet-page">
+      <header className={`module-hero${sheet.status === "DRAFT" ? " cancelled" : ""}`}>
+        <div className="dash-glow" aria-hidden="true" />
+        <div className="module-hero-main">
+          <Link className="back-link" href="/sheets"><ChevronLeft aria-hidden="true" />Problem sheets</Link>
+          <div className="module-hero-title">
+            <span className="module-num" aria-hidden="true"><NotebookText /></span>
+            <div>
+              <span className="session-status">{sheet.status === "DRAFT" ? "Draft, hidden from students" : sheet.tag || "Problem sheet"}</span>
+              <h1>{sheet.title}</h1>
+            </div>
+          </div>
+          {sheet.description && <p className="hero-about">{sheet.description}</p>}
+          <ul className="dash-chips">
+            {sheet.tag && sheet.status === "DRAFT" && <li><Tag aria-hidden="true" />{sheet.tag}</li>}
+            <li><ListChecks aria-hidden="true" />{total} {total === 1 ? "problem" : "problems"}</li>
+            {!student && <li><Users aria-hidden="true" />{sheet.started} of {sheet.students} students started</li>}
+          </ul>
+        </div>
+        {student && total > 0 && (
+          <div className="module-hero-side" role="status">
+            <div className="ring" style={{ "--p": Math.round((done / total) * 100) } as React.CSSProperties} aria-hidden="true"><span>{Math.round((done / total) * 100)}%</span></div>
+            <div><strong>{done} of {total} solved</strong><span>{done === total ? "All solved. Well done." : "Your progress"}</span></div>
+          </div>
+        )}
+        {!student && (
+          <div className="dash-actions">
             <Modal label="Add problems" title="Add problems">
               <ApiForm action={action} method="PATCH" submitLabel="Add to sheet" success="Problems added">
               <label className="field"><span>Problems<b className="req" aria-hidden="true">*</b></span><span className="optional">one per line: title | link | easy, medium or hard. A link on its own is enough.</span>
@@ -44,18 +66,12 @@ export default async function SheetPage({ params }: { params: Promise<{ id: stri
             </Modal>
             <ActionButton action={action} method="PATCH" body={{ status: sheet.status === "DRAFT" ? "PUBLISHED" : "DRAFT" }} label={sheet.status === "DRAFT" ? "Publish" : "Unpublish"} success={sheet.status === "DRAFT" ? "Students can see it now" : "Hidden from students"} />
             <ActionButton action={action} method="DELETE" label="Delete" className="button danger" redirectTo="/sheets" success="Sheet deleted" confirm={`Delete "${sheet.title}"? Students lose their ticks on it. This cannot be undone.`} />
-          </>
-        )} />
+          </div>
+        )}
+      </header>
 
-      {total > 0 && (
-        <section className="panel sheet-summary" aria-label="Progress">
-          {student
-            ? <><div className="progress-meta"><span>{done === total ? "All solved. Well done." : "Your progress"}</span><strong>{done} of {total} solved</strong></div><div className="track" role="img" aria-label={`${done} of ${total} solved`}><span style={{ width: `${(done / total) * 100}%` }} /></div></>
-            : <div className="progress-meta"><span>{sheet.started === 0 ? "No student has started this sheet yet." : `${sheet.started} of ${sheet.students} students have started.`}</span><strong>{total} problems</strong></div>}
-        </section>
-      )}
-
-      <section className="panel">
+      <section className="panel sheet-panel">
+        {total > 0 && <div className="panel-head"><h2><span className="head-icon"><ListChecks aria-hidden="true" /></span>Problems<b className="count">{total}</b></h2></div>}
         {total === 0
           ? <div className="empty"><h2>No problems on this sheet yet</h2><p>{student ? "Your instructor is still putting it together." : "Use Add problems and paste them in, one per line."}</p></div>
           : (
@@ -75,6 +91,6 @@ export default async function SheetPage({ params }: { params: Promise<{ id: stri
           )}
         {student && total > 0 && <p className="metric-note" style={{ margin: "12px 0 0" }}>Ticks are your own record. They do not count toward marks or the leaderboard.</p>}
       </section>
-    </>
+    </div>
   );
 }

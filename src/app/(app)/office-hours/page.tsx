@@ -10,7 +10,7 @@ import { listSlots, type Slot } from "@/lib/office";
 import { switchesFor } from "@/lib/cohort-switches";
 import { connectDb } from "@/lib/db";
 import { User } from "@/lib/models";
-import { Video } from "lucide-react";
+import { CalendarCheck, CalendarClock, CalendarPlus, Clock, MessageSquareText, Timer, Video } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
@@ -48,14 +48,21 @@ export default async function OfficeHoursPage() {
           </Modal>
         )} />
 
-      <div className="detail-pair wide-pair">
+      <ul className="stat-strip" aria-label="Summary">
+        <li><span><CalendarCheck aria-hidden="true" /></span><strong>{booked.length}</strong>{student ? (booked.length === 1 ? "slot booked by you" : "slots booked by you") : (booked.length === 1 ? "slot booked" : "slots booked")}</li>
+        <li><span><CalendarPlus aria-hidden="true" /></span><strong>{free.length}</strong>{free.length === 1 ? "free slot" : "free slots"}</li>
+        <li><span><Timer aria-hidden="true" /></span><strong>{booked.reduce((n, s) => n + s.minutes, 0)}</strong>minutes booked</li>
+        <li><span><Video aria-hidden="true" /></span><strong>{booked.filter(s => s.join).length}</strong>with a meeting link</li>
+      </ul>
+      <div className="detail-pair wide-pair office">
       <section className="panel" aria-labelledby="oh-booked">
-        <div className="panel-head"><h2 id="oh-booked">{student ? "Your bookings" : "Booked"}</h2></div>
+        <div className="panel-head"><h2 id="oh-booked"><span className="head-icon"><CalendarCheck aria-hidden="true" /></span>{student ? "Your bookings" : "Booked"}{booked.length > 0 && <b className="count">{booked.length}</b>}</h2></div>
         {booked.length === 0
-          ? <p className="metric-note" style={{ margin: 0 }}>{student ? "You have no slot booked." : "No slot is booked yet."}</p>
+          ? <p className="metric-note slot-none"><CalendarCheck aria-hidden="true" />{student ? "You have no slot booked." : "No slot is booked yet."}</p>
           : <ul className="slot-list">{booked.map(s => (
-              <li key={s.id}>
-                <div><strong><LocalTime value={s.startsAt} /></strong><span>{s.minutes} minutes · {student ? `with ${s.instructor}` : <Link className="link" href={`/students/${s.studentId}`}>{s.student}</Link>}{!student && me.role === "ADMIN" ? ` · ${s.instructor}` : ""}{place(s) ? ` · ${place(s)}` : ""}{!s.join && !place(s) ? " · no meeting link yet" : ""}</span>{s.topic && <span>Topic: {s.topic}</span>}</div>
+              <li key={s.id} className="booked">
+                <span className="slot-icon" aria-hidden="true"><CalendarCheck /></span>
+                <div><strong><LocalTime value={s.startsAt} /></strong><span>{s.minutes} minutes · {student ? `with ${s.instructor}` : <Link className="link" href={`/students/${s.studentId}`}>{s.student}</Link>}{!student && me.role === "ADMIN" ? ` · ${s.instructor}` : ""}{place(s) ? ` · ${place(s)}` : ""}{!s.join && !place(s) ? " · no meeting link yet" : ""}</span>{s.topic && <span className="slot-topic"><MessageSquareText aria-hidden="true" />{s.topic}</span>}</div>
                 <div className="slot-actions">
                 {s.join && <a className="button small" href={s.join} target="_blank" rel="noopener noreferrer"><Video size={16} aria-hidden="true" /> Join<span className="sr-only"> the call (opens in a new tab)</span></a>}
                 <ActionButton action={`/api/office-hours/${s.id}`} method="DELETE" label={student ? "Cancel booking" : "Cancel slot"} confirm={student ? "Cancel this booking? The slot goes back to your classmates." : `Cancel this slot? ${s.student} will be told.`} success="Cancelled" className="button secondary small" />
@@ -65,13 +72,14 @@ export default async function OfficeHoursPage() {
       </section>
 
       <section className="panel" aria-labelledby="oh-free">
-        <div className="panel-head"><h2 id="oh-free">{student ? "Free slots" : "Open and not booked"}</h2></div>
+        <div className="panel-head"><h2 id="oh-free"><span className="head-icon"><CalendarClock aria-hidden="true" /></span>{student ? "Free slots" : "Open and not booked"}{free.length > 0 && <b className="count">{free.length}</b>}</h2></div>
         {free.length === 0
           ? closed
             ? <div className="empty"><h2>Office hours are turned off for your cohort</h2><p>Your instructor has switched booking off for now. Any slot you already booked is still yours.</p></div>
             : <div className="empty"><h2>{student ? "No free slots right now" : "No open slots"}</h2><p>{student ? "Your instructor has not opened any, or they are all taken. You can also send them a message." : "Open a few slots and your students can book them."}</p>{student && <p><Link className="link" href="/messages">Go to messages</Link></p>}</div>
           : <ul className="slot-list">{free.map(s => (
               <li key={s.id}>
+                <span className="slot-icon" aria-hidden="true"><Clock /></span>
                 <div><strong><LocalTime value={s.startsAt} /></strong><span>{s.minutes} minutes{student || me.role === "ADMIN" ? ` · ${s.instructor}` : ""}{!student && place(s) ? ` · ${place(s)}` : ""}{!student && s.join ? " · meeting link set" : ""}</span></div>
                 {student
                   ? bookedWith.has(s.instructorId)

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import jsQR from "jsqr";
-import { SwitchCamera } from "lucide-react";
+import { Camera, CameraOff, RefreshCw, ScanLine, ScanQrCode, SwitchCamera } from "lucide-react";
 import { MarkAttendance } from "./mark-attendance";
 
 type Facing = "environment" | "user";
@@ -93,7 +93,7 @@ export function QrScanner() {
     return (
       <>
         <MarkAttendance token={token} />
-        <p style={{ textAlign: "center" }}><button type="button" className="button secondary" onClick={() => { setToken(null); setHint(""); setState("starting"); }}>Scan again</button></p>
+        <p style={{ textAlign: "center" }}><button type="button" className="button secondary" onClick={() => { setToken(null); setHint(""); setState("starting"); }}><RefreshCw aria-hidden="true" />Scan again</button></p>
       </>
     );
   }
@@ -103,26 +103,27 @@ export function QrScanner() {
     <div className="panel scanner">
       {live ? (
         <>
-          <div className="scanner-view"><video ref={video} playsInline muted aria-label="Camera view" className={facing === "user" ? "mirrored" : undefined} /><span className="scanner-frame" aria-hidden="true" /></div>
-          <p className="prose" role="status" style={{ margin: 0, textAlign: "center" }}>{hint || (state === "starting" ? "Starting the camera…" : "Hold the code on the classroom screen inside the frame.")}</p>
+          <div className="scanner-view"><video ref={video} playsInline muted aria-label="Camera view" className={facing === "user" ? "mirrored" : undefined} /><span className={`scanner-frame${state === "scanning" ? " on" : ""}`} aria-hidden="true" /></div>
+          <p className={`scanner-hint${hint ? " warn" : ""}`} role="status"><ScanLine aria-hidden="true" />{hint || (state === "starting" ? "Starting the camera…" : "Hold the code on the classroom screen inside the frame.")}</p>
           <div className="scanner-actions">
             {cameras > 1 && (
               <button type="button" className="button secondary" onClick={() => { const next: Facing = facing === "user" ? "environment" : "user"; localStorage.setItem(FACING_KEY, next); setHint(""); setFacing(next); }}>
                 <SwitchCamera aria-hidden="true" />{facing === "user" ? "Use rear camera" : "Use front camera"}
               </button>
             )}
-            <button type="button" className="button secondary" onClick={() => setState("idle")}>Stop camera</button>
+            <button type="button" className="button secondary" onClick={() => setState("idle")}><CameraOff aria-hidden="true" />Stop camera</button>
           </div>
         </>
       ) : (
         <>
+          <span className={`checkin-badge${state === "idle" ? "" : " off"}`} aria-hidden="true">{state === "idle" ? <ScanQrCode /> : <CameraOff />}</span>
           <h2>Scan the code in the room</h2>
           <p className="prose" style={{ margin: 0, textAlign: "center" }} role={state === "idle" ? undefined : "alert"}>
             {state === "denied" ? "Camera access is blocked for this site. Allow it in your browser's site settings, or scan the code with your phone's own camera app."
               : state === "unavailable" ? "This device or browser cannot open a camera here. Scan the code with your phone's own camera app instead: it opens this page and checks you in."
               : "Your instructor shows a QR code at the start of the session. Scan it here to be marked present."}
           </p>
-          <button type="button" className="button" onClick={() => { setHint(""); setState("starting"); }}>{state === "idle" ? "Open camera" : "Try again"}</button>
+          <button type="button" className="button" onClick={() => { setHint(""); setState("starting"); }}><Camera aria-hidden="true" />{state === "idle" ? "Open camera" : "Try again"}</button>
           <p className="metric-note" style={{ margin: 0 }}>Codes change every few seconds, so a photo of one will not work.</p>
         </>
       )}

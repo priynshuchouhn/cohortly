@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { format } from "date-fns";
+import { ArrowRight, BookOpen, CircleCheck, ClipboardCheck, Hourglass, ListChecks, LockKeyhole, Mic, Users, UsersRound } from "lucide-react";
 import { listCourses } from "@/lib/courses";
 import { PageHeader } from "@/components/page-header";
 import { Modal } from "@/components/modal";
@@ -44,6 +45,10 @@ export default async function Assignments() {
   const unlocked = new Set(modules.filter((m: { unlocked: boolean }) => m.unlocked).map((m: { _id: unknown }) => String(m._id)));
   const now = new Date();
   const settings = await getSettings(me.institutionId);
+  const openCount = assignments.filter(a => { const w = student ? submissionWindow(a, me.id, settings.lateSubmissionDays) : null; return w ? w.open : !(a.deadline && new Date(a.deadline) < now); }).length;
+  const problemCount = assignments.reduce((n, a) => n + a.problems.length, 0);
+  const approvedCount = submissions.filter(s => s.status === "APPROVED").length;
+  const waitingCount = submissions.filter(s => !["APPROVED", "CHANGES_REQUESTED", "REJECTED"].includes(s.status)).length;
 
   return (
     <>
@@ -77,6 +82,14 @@ export default async function Assignments() {
         ) : undefined}
       />
       {assignments.length === 0 && <div className="panel empty"><h2>No assignments yet</h2><p>{student ? "When your instructor sets work, it will appear here." : "Use New assignment to set problems for a cohort."}</p></div>}
+      {assignments.length > 0 && (
+        <ul className="stat-strip" aria-label="Summary">
+          <li><span><ListChecks aria-hidden="true" /></span><strong>{assignments.length}</strong>{assignments.length === 1 ? "assignment" : "assignments"} · {openCount} open</li>
+          <li><span><CircleCheck aria-hidden="true" /></span><strong>{approvedCount}</strong>{student ? `of ${problemCount} problems approved` : "solutions approved"}</li>
+          <li><span><Hourglass aria-hidden="true" /></span><strong>{waitingCount}</strong>waiting for review</li>
+          <li><span><ClipboardCheck aria-hidden="true" /></span><strong>{student ? Math.max(0, problemCount - submissions.length) : submissions.length}</strong>{student ? "problems not started" : "solutions submitted"}</li>
+        </ul>
+      )}
       <div className="card-grid">
         {assignments.map(a => {
           // Students are judged against their own deadline, including any extension and the late window.
@@ -85,8 +98,12 @@ export default async function Assignments() {
           const closed = mineWindow ? !mineWindow.open : Boolean(due && due < now);
           const extended = Boolean(student && a.extensions?.some(e => String(e.studentId) === me.id));
           const locked = student && !unlocked.has(String(a.moduleId?._id));
+          const sent = submissions.filter(s => String(s.assignmentId) === String(a._id));
+          const approved = sent.filter(s => s.status === "APPROVED").length;
+          const done = student && a.problems.length > 0 && approved >= a.problems.length;
+          const state = done ? "complete" : locked || closed ? "locked" : "active";
           return (
-            <article className="panel" key={String(a._id)}>
+            <article className={`panel module-card assign-card ${state}`} key={String(a._id)}>
               <div className="panel-head">
                 <h2><Link href={`/assignments/${a._id}`}>{a.title}</Link></h2>
                 <span className="actions">
@@ -106,16 +123,21 @@ export default async function Assignments() {
                 {extended && <span className="pill blue">extended</span>}
                 </span>
               </div>
-              <p className="meta"><span>{a.moduleId?.name ?? "No module"}</span>{!student && <span>{a.cohortId?.name}</span>}<span>{a.problems.length} {a.problems.length === 1 ? "problem" : "problems"}</span>{a.peerReview && <span>peer reviewed</span>}{a.audioRequired && <span>spoken explanation required</span>}</p>
+              <p className="meta assign-meta"><span><BookOpen aria-hidden="true" />{a.moduleId?.name ?? "No module"}</span>{!student && <span><Users aria-hidden="true" />{a.cohortId?.name}</span>}<span><ListChecks aria-hidden="true" />{a.problems.length} {a.problems.length === 1 ? "problem" : "problems"}</span>{a.peerReview && <span><UsersRound aria-hidden="true" />peer reviewed</span>}{a.audioRequired && <span><Mic aria-hidden="true" />spoken explanation required</span>}</p>
               {a.instructions && <p className="prose">{a.instructions}</p>}
-              {locked && <p className="error" style={{ background: "var(--neutral-bg)", color: "var(--neutral)", marginTop: 10 }}>Locked. Finish the module before this one in Curriculum to open it.</p>}
-              <p style={{ margin: "10px 0 0" }}><Link className="link" href={`/assignments/${a._id}`}>{student ? "Questions and discussion" : "Discussion and extensions"}</Link></p>
+              {locked && <p className="notice" style={{ margin: "10px 0 0" }}><LockKeyhole aria-hidden="true" />Locked. Finish the module before this one in Curriculum to open it.</p>}
+              {a.problems.length > 0 && (
+                <div className="progress-row assign-progress">
+                  <div className="progress-meta"><span>{student ? "Approved" : "Submitted"}</span><strong>{student ? `${approved} of ${a.problems.length}` : `${sent.length} in · ${approved} approved`}</strong></div>
+                  {student && <div className="track"><span style={{ width: `${Math.min(100, (approved / a.problems.length) * 100)}%` }} /></div>}
+                </div>
+              )}
               <div className="problem-list" style={{ marginTop: 14 }}>
                 {a.problems.map(p => {
                   const forProblem = submissions.filter(s => String(s.assignmentId) === String(a._id) && String(s.problemId) === String(p._id));
                   const mine = student ? forProblem[0] : undefined;
                   return (
-                    <div className="problem" key={String(p._id)}>
+                    <div className={`problem diff-${(p.difficulty ?? "easy").toLowerCase()}`} key={String(p._id)}>
                       <div>
                         <strong>{p.url ? <a href={p.url} target="_blank" rel="noreferrer" className="row-link">{p.title}</a> : p.title}</strong>
                         <span className="metric-note">{p.difficulty?.toLowerCase()} · {p.points ?? 0} points</span>
@@ -137,6 +159,7 @@ export default async function Assignments() {
                   );
                 })}
               </div>
+              <p className="module-open"><Link className="link assign-more" href={`/assignments/${a._id}`}>{student ? "Questions and discussion" : "Discussion and extensions"}<ArrowRight aria-hidden="true" /></Link></p>
             </article>
           );
         })}

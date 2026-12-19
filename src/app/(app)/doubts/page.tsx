@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import { CircleCheck, CircleHelp, Clock, GraduationCap, Hourglass, Link2, MessageCircleQuestion, MessagesSquare, Users } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { Modal } from "@/components/modal";
 import { ApiForm } from "@/components/api-form";
@@ -14,14 +15,25 @@ export const dynamic = "force-dynamic";
 
 function Item({ d, student }: { d: Doubt; student: boolean }) {
   return (
-    <article className="panel doubt">
-      <div className="panel-head">
-        <h2 style={{ fontSize: 15 }}>{d.body}</h2>
+    <article className={`panel module-card assign-card doubt ${d.resolved ? "locked" : d.answered ? "complete" : "waiting"}`}>
+      <div className="doubt-top">
+        <span className="avatar" aria-hidden="true">{(d.mine ? "You" : d.author).trim().charAt(0).toUpperCase()}</span>
+        <div className="doubt-who"><strong>{d.mine ? "You" : d.author}</strong><span className="metric-note"><LocalTime value={d.createdAt} /></span></div>
         <span className={`pill ${d.resolved ? "grey" : d.answered ? "" : "amber"}`}>{d.resolved ? "resolved" : d.answered ? "answered" : "waiting"}</span>
       </div>
-      <p className="meta"><span>{d.mine ? "You" : d.author}</span><span><LocalTime value={d.createdAt} /></span><span>On <Link className="link" href={d.target.link}>{d.target.title}</Link></span>{!student && d.cohort && <span>{d.cohort}</span>}</p>
-      {d.replies.map(r => <p className="reply" key={r.id}><b>{r.author}{r.staff ? " · instructor" : ""}</b> {r.body}</p>)}
-      <div style={{ display: "flex", gap: 10, flexWrap: "wrap", margin: "10px 0 0" }}>
+      <h2 className="doubt-body">{d.body}</h2>
+      <p className="meta assign-meta"><span><Link2 aria-hidden="true" />On <Link className="link" href={d.target.link}>{d.target.title}</Link></span>{!student && d.cohort && <span><Users aria-hidden="true" />{d.cohort}</span>}<span><MessagesSquare aria-hidden="true" />{d.replies.length} {d.replies.length === 1 ? "reply" : "replies"}</span></p>
+      {d.replies.length > 0 && (
+        <div className="doubt-replies">
+          {d.replies.map(r => (
+            <div className={`reply${r.staff ? " staff" : ""}`} key={r.id}>
+              <span className="avatar" aria-hidden="true">{r.staff ? <GraduationCap /> : r.author.trim().charAt(0).toUpperCase()}</span>
+              <p><b>{r.author}{r.staff && <span className="staff-tag">instructor</span>}</b>{r.body}</p>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="module-open doubt-actions">
         <Modal label={student ? "Help answer" : "Answer"} title="Reply" secondary>
           <ApiForm action="/api/discussions" submitLabel="Post reply" success="Reply posted">
             <input type="hidden" name="targetType" value={d.target.type} />
@@ -69,8 +81,16 @@ export default async function DoubtsPage() {
         )}
       />
       {doubts.length === 0 && <div className="panel empty"><h2>No doubts yet</h2><p>{student ? "Use Ask a doubt when something does not make sense. Nobody is marked down for asking." : "When a student asks a question on an assignment or session, it shows up here."}</p></div>}
-      {open.length > 0 && <><h2 className="section-title">Waiting for an answer · {open.length}</h2><div className="card-grid" style={{ marginBottom: 20 }}>{open.map(d => <Item key={d.id} d={d} student={student} />)}</div></>}
-      {rest.length > 0 && <><h2 className="section-title">Answered and resolved</h2><div className="card-grid">{rest.map(d => <Item key={d.id} d={d} student={student} />)}</div></>}
+      {doubts.length > 0 && (
+        <ul className="stat-strip" aria-label="Summary">
+          <li><span><MessageCircleQuestion aria-hidden="true" /></span><strong>{doubts.length}</strong>{doubts.length === 1 ? "doubt" : "doubts"} asked</li>
+          <li><span><Hourglass aria-hidden="true" /></span><strong>{open.length}</strong>waiting for an answer</li>
+          <li><span><CircleCheck aria-hidden="true" /></span><strong>{doubts.filter(d => d.answered && !d.resolved).length}</strong>answered</li>
+          <li><span><Clock aria-hidden="true" /></span><strong>{doubts.filter(d => d.resolved).length}</strong>resolved</li>
+        </ul>
+      )}
+      {open.length > 0 && <><h2 className="section-title doubt-section"><CircleHelp aria-hidden="true" />Waiting for an answer<b className="count">{open.length}</b></h2><div className="card-grid" style={{ marginBottom: 20 }}>{open.map(d => <Item key={d.id} d={d} student={student} />)}</div></>}
+      {rest.length > 0 && <><h2 className="section-title doubt-section"><CircleCheck aria-hidden="true" />Answered and resolved<b className="count">{rest.length}</b></h2><div className="card-grid">{rest.map(d => <Item key={d.id} d={d} student={student} />)}</div></>}
     </>
   );
 }

@@ -68,7 +68,7 @@ export function InboxList({ items: initial }: { items: InboxItem[] }) {
               <>
                 <span className={`inbox-icon tone-${kind.tone}`} aria-hidden="true"><Icon size={18} /></span>
                 <span className="inbox-text">
-                  <span className="inbox-meta"><span>{kind.label}</span><LocalTime value={item.at} /></span>
+                  <span className="inbox-meta"><span className={`inbox-kind tone-${kind.tone}`}>{kind.label}</span><LocalTime value={item.at} /></span>
                   <strong>{item.title}</strong>
                   {item.message && <span className="inbox-body">{item.message.length > 240 ? `${item.message.slice(0, 240)}…` : item.message}</span>}
                 </span>

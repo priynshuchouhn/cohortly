@@ -1,10 +1,12 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import { CircleCheck, ClipboardCheck, Hourglass, Inbox, MessageSquareWarning, UsersRound } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
 import { Assignment, Cohort, PeerReview, Submission } from "@/lib/models";
-import { Filters, Pager } from "@/components/pager";
+import { Pager } from "@/components/pager";
+import { Filters } from "@/components/filters";
 import { pageOf, submissionFilter } from "@/lib/listing";
 import { staffCohortIds, submissionScope } from "@/lib/services";
 
@@ -26,7 +28,18 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
   if (!me) redirect("/login");
   const student = me.role === "STUDENT";
   await connectDb();
-  const conditions = { $and: [await submissionScope(me), submissionFilter(params)] };
+  const scope = await submissionScope(me);
+  const conditions = { $and: [scope, submissionFilter(params)] };
+  // The summary counts everything the viewer can see, whatever filter the table has on.
+  const countOf = (status?: string) => Submission.countDocuments(status ? { $and: [scope, submissionFilter({ status })] } : scope);
+  const [all, waiting, approved, changes] = await Promise.all([countOf(), countOf("waiting"), countOf("APPROVED"), countOf("CHANGES_REQUESTED")]);
+  const status = one(params.status);
+  const TILES = [
+    { key: "", label: student ? "submitted in all" : "submissions in all", value: all, icon: Inbox },
+    { key: "waiting", label: "waiting for review", value: waiting, icon: Hourglass },
+    { key: "APPROVED", label: "approved", value: approved, icon: CircleCheck },
+    { key: "CHANGES_REQUESTED", label: student ? "need changes from you" : "sent back for changes", value: changes, icon: MessageSquareWarning },
+  ];
   const { page, skip, limit } = pageOf(params);
   const cohortIds = await staffCohortIds(me);
   const inCohorts = { institutionId: me.institutionId, ...(cohortIds ? { cohortId: { $in: cohortIds } } : {}) };
@@ -47,9 +60,16 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
         subtitle={student ? "Every solution you have sent in, and the feedback on it" : "Student solutions. Open one to read the code and give feedback."}
         action={student ? <Link className="button" href="/assignments">Submit a solution</Link> : undefined}
       />
+      <nav className="stat-strip stat-links" aria-label="Show by status">
+        {TILES.map(({ key, label, value, icon: Icon }) => (
+          <Link key={key} href={key ? `/submissions?status=${key}` : "/submissions"} className={status === key && (key || !filtered) ? "active" : undefined} aria-current={status === key && (key || !filtered) ? "true" : undefined}>
+            <span><Icon aria-hidden="true" /></span><strong>{value}</strong>{label}
+          </Link>
+        ))}
+      </nav>
       {reviews.length > 0 && (
-        <div className="panel" style={{ marginBottom: 18 }}>
-          <div className="panel-head"><h2>Reviews for you to do</h2><span className="metric-note">{reviews.filter(r => r.status === "PENDING").length} pending</span></div>
+        <div className="panel sub-reviews" style={{ marginBottom: 18 }}>
+          <div className="panel-head"><h2><span className="head-icon"><UsersRound aria-hidden="true" /></span>Reviews for you to do</h2><span className="metric-note">{reviews.filter(r => r.status === "PENDING").length} pending</span></div>
           <div className="problem-list">
             {reviews.map(r => (
               <div className="problem" key={String(r._id)}>
@@ -73,7 +93,7 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
         <label className="check"><input type="checkbox" name="late" value="1" defaultChecked={one(params.late) === "1"} /> Late</label>
         {!student && <label className="check"><input type="checkbox" name="flagged" value="1" defaultChecked={one(params.flagged) === "1"} /> Similarity flag</label>}
       </Filters>
-      <div className="table-wrap">
+      <div className="table-wrap sub-table">
         <table>
           <thead>
             <tr><th>Assignment</th>{!student && <th>Student</th>}<th>Language</th><th>Attempts</th><th>Status</th><th>Marks</th></tr>
@@ -82,13 +102,13 @@ export default async function Submissions({ searchParams }: { searchParams: Prom
             {items.length ? items.map(s => (
               <tr key={String(s._id)}>
                 <td><Link className="row-link" href={`/submissions/${s._id}`}>{s.assignmentId?.title || "Assignment"}</Link></td>
-                {!student && <td>{s.studentId?.name}{s.similarityFlags?.length ? <> <span className="pill amber">similar to {s.similarityFlags.length}</span></> : null}</td>}
-                <td>{LANGUAGE[s.language] ?? s.language}</td>
-                <td>{s.versions.length}</td>
+                {!student && <td><span className="who"><span className="avatar" aria-hidden="true">{(s.studentId?.name ?? "?").trim().charAt(0).toUpperCase()}</span>{s.studentId?.name}</span>{s.similarityFlags?.length ? <> <span className="pill amber">similar to {s.similarityFlags.length}</span></> : null}</td>}
+                <td><span className="lang-chip">{LANGUAGE[s.language] ?? s.language}</span></td>
+                <td className="num">{s.versions.length}</td>
                 <td><StatusPill status={s.status} />{s.late && <> <span className="pill grey">late</span></>}</td>
-                <td>{typeof s.evaluation?.marks === "number" ? `${s.evaluation.marks}/100` : "—"}</td>
+                <td>{typeof s.evaluation?.marks === "number" ? <span className="marks"><span className="track" aria-hidden="true"><span style={{ width: `${Math.max(0, Math.min(100, s.evaluation.marks))}%` }} /></span><b>{s.evaluation.marks}</b>/100</span> : <span className="muted">—</span>}</td>
               </tr>
-            )) : <tr><td colSpan={student ? 5 : 6} className="empty">{filtered ? "Nothing matches these filters." : student ? "You have not submitted anything yet. Pick a problem from Assignments to start." : "No student has submitted work yet."}</td></tr>}
+            )) : <tr><td colSpan={student ? 5 : 6} className="empty"><ClipboardCheck aria-hidden="true" />{filtered ? "Nothing matches these filters." : student ? "You have not submitted anything yet. Pick a problem from Assignments to start." : "No student has submitted work yet."}</td></tr>}
           </tbody>
         </table>
       </div>

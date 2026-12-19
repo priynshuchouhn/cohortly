@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { format } from "date-fns";
-import { PageHeader } from "@/components/page-header";
+import Link from "next/link";
+import { CalendarClock, ChevronLeft, CircleCheck, CircleDashed, CircleX, ClipboardCheck, Clock, MailQuestion, QrCode, Users } from "lucide-react";
 import { AttendanceQr } from "@/components/attendance-qr";
 import { ActionButton } from "@/components/action-button";
 import { currentUser } from "@/lib/auth";
@@ -41,23 +42,45 @@ export default async function SessionAttendance({ params }: { params: Promise<{ 
   const open = session.status === "SCHEDULED" && (state === "ON_TIME" || state === "LATE");
   const checkedIn = students.filter(s => ["PRESENT", "LATE"].includes(byStudent.get(String(s._id))?.status ?? "")).length;
   const editable = session.status !== "CANCELLED";
+  const count = (status: string) => students.filter(x => byStudent.get(String(x._id))?.status === status).length;
 
   return (
-    <>
-      <PageHeader
-        title={`Attendance: ${session.title}`}
-        back={{ href: `/sessions/${sessionId}`, label: "Session details" }}
-        subtitle={`${session.cohortId?.name} · ${format(new Date(session.startsAt), "EEEE d MMM, h:mm a")}–${format(new Date(session.endsAt), "h:mm a")}`}
-        action={
-          <>
-            {session.status === "SCHEDULED" && state !== "NOT_OPEN" && (
-              <ActionButton action={`/api/sessions/${sessionId}`} method="PATCH" body={{ status: "COMPLETED" }} label="Close session" confirm="Close this session? Everyone who has not checked in is recorded as absent." success="Session closed" />
-            )}
-          </>
-        }
-      />
+    <div className="dash module-page session-page attendance-page">
+      <header className={`module-hero${session.status === "CANCELLED" ? " cancelled" : ""}`}>
+        <div className="dash-glow" aria-hidden="true" />
+        <div className="module-hero-main">
+          <Link className="back-link" href={`/sessions/${sessionId}`}><ChevronLeft aria-hidden="true" />Session details</Link>
+          <div className="module-hero-title">
+            <span className="module-num" aria-hidden="true"><ClipboardCheck /></span>
+            <div>
+              <span className={`session-status${open ? " live" : ""}`}>{open && <i aria-hidden="true" />}{open ? "Attendance open" : state === "NOT_OPEN" && session.status === "SCHEDULED" ? "Not open yet" : session.status === "CANCELLED" ? "Cancelled" : "Attendance closed"}</span>
+              <h1>{session.title}</h1>
+            </div>
+          </div>
+          <ul className="dash-chips">
+            {session.cohortId?.name && <li><Users aria-hidden="true" />{session.cohortId.name}</li>}
+            <li><CalendarClock aria-hidden="true" />{format(new Date(session.startsAt), "EEEE d MMM, h:mm a")}–{format(new Date(session.endsAt), "h:mm a")}</li>
+          </ul>
+        </div>
+        <div className="module-hero-side" role="status">
+          <div className="ring" style={{ "--p": students.length ? Math.round((checkedIn / students.length) * 100) : 0 } as React.CSSProperties} aria-hidden="true"><span>{checkedIn}/{students.length}</span></div>
+          <div><strong>{checkedIn} of {students.length}</strong><span>checked in</span></div>
+        </div>
+        {session.status === "SCHEDULED" && state !== "NOT_OPEN" && (
+          <div className="dash-actions">
+            <ActionButton action={`/api/sessions/${sessionId}`} method="PATCH" body={{ status: "COMPLETED" }} label="Close session" confirm="Close this session? Everyone who has not checked in is recorded as absent." success="Session closed" />
+          </div>
+        )}
+      </header>
+      <ul className="stat-strip" aria-label="Summary">
+        <li><span><CircleCheck aria-hidden="true" /></span><strong>{count("PRESENT")}</strong>present</li>
+        <li><span><Clock aria-hidden="true" /></span><strong>{count("LATE")}</strong>late</li>
+        <li><span><CircleX aria-hidden="true" /></span><strong>{count("ABSENT")}</strong>absent</li>
+        <li><span><CircleDashed aria-hidden="true" /></span><strong>{students.filter(x => !byStudent.get(String(x._id))).length}</strong>not recorded</li>
+      </ul>
       <div className="detail-grid">
-        <section className="panel">
+        <section className="panel qr-panel">
+          <div className="panel-head"><h2><span className="head-icon"><QrCode aria-hidden="true" /></span>Check-in code</h2></div>
           {open ? (
             <AttendanceQr sessionId={sessionId} />
           ) : (
@@ -70,7 +93,7 @@ export default async function SessionAttendance({ params }: { params: Promise<{ 
         <div className="stack">
         {requests.length > 0 && (
           <section className="panel">
-            <div className="panel-head"><h2>Absence requests</h2><span className="metric-note">{requests.filter(r => r.status === "PENDING").length} to decide</span></div>
+            <div className="panel-head"><h2><span className="head-icon"><MailQuestion aria-hidden="true" /></span>Absence requests</h2><span className="metric-note">{requests.filter(r => r.status === "PENDING").length} to decide</span></div>
             <div className="problem-list">
               {requests.map(r => (
                 <div className="problem" key={String(r._id)} style={{ alignItems: "flex-start" }}>
@@ -87,13 +110,14 @@ export default async function SessionAttendance({ params }: { params: Promise<{ 
           </section>
         )}
         <section className="panel">
-          <div className="panel-head"><h2>Roster</h2><strong>{checkedIn}/{students.length}</strong></div>
-          <div className="problem-list">
+          <div className="panel-head"><h2><span className="head-icon"><Users aria-hidden="true" /></span>Roster<b className="count">{students.length}</b></h2></div>
+          <div className="problem-list roster-list">
             {students.length === 0 && <div className="empty">No active students in this cohort.</div>}
             {students.map(s => {
               const record = byStudent.get(String(s._id));
               return (
-                <div className="problem" key={String(s._id)}>
+                <div className={`problem mark-${(record?.status ?? "none").toLowerCase()}`} key={String(s._id)}>
+                  <span className="avatar" aria-hidden="true">{s.name.trim().charAt(0).toUpperCase()}</span>
                   <div>
                     <strong>{s.name}</strong>
                     <span className="metric-note">{record ? `${record.status.toLowerCase()} · ${format(new Date(record.markedAt), "h:mm a")}${record.source === "MANUAL" ? " · set by staff" : record.source === "SYSTEM" ? " · automatic" : ""}` : "not recorded"}</span>
@@ -120,6 +144,6 @@ export default async function SessionAttendance({ params }: { params: Promise<{ 
         </section>
         </div>
       </div>
-    </>
+    </div>
   );
 }

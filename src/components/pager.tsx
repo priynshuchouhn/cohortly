@@ -21,14 +21,3 @@ export function Pager({ path, params, page, total, noun }: { path: string; param
     </nav>
   );
 }
-
-/** A plain GET form: choosing filters reloads the page with them in the address, so results can be bookmarked. */
-export function Filters({ path, children, active }: { path: string; children: React.ReactNode; active: boolean }) {
-  return (
-    <form className="filters" action={path} method="get" role="search">
-      {children}
-      <button className="button secondary" type="submit">Apply</button>
-      {active && <Link className="link" href={path}>Clear</Link>}
-    </form>
-  );
-}
