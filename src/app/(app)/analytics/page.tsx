@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ActionLabel } from "@/components/action-icon";
 import { redirect } from "next/navigation";
 import { format } from "date-fns";
 import { PageHeader } from "@/components/page-header";
@@ -50,9 +51,9 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
         subtitle={`${cohort.name} · attendance, submissions, and verified progress`}
         action={
           <>
-            <a className="button secondary" href={exportLink("students")} download>Students CSV</a>
-            <a className="button secondary" href={exportLink("attendance")} download>Attendance CSV</a>
-            <a className="button secondary" href={exportLink("submissions")} download>Submissions CSV</a>
+            <a className="button secondary" href={exportLink("students")} download><ActionLabel label="Students CSV" /></a>
+            <a className="button secondary" href={exportLink("attendance")} download><ActionLabel label="Attendance CSV" /></a>
+            <a className="button secondary" href={exportLink("submissions")} download><ActionLabel label="Submissions CSV" /></a>
           </>
         }
       />

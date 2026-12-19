@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { ask } from "./confirm";
 import toast from "react-hot-toast";
 
 function keyBytes(base64: string) {
@@ -97,7 +98,7 @@ export function CalendarLink({ exists }: { exists: boolean }) {
   const [busy, setBusy] = useState(false);
 
   async function create() {
-    if (exists && !window.confirm("Create a new link? Calendars using the old link will stop updating.")) return;
+    if (exists && !(await ask("Create a new link? Calendars using the old link will stop updating.", { title: "Replace the calendar link?", confirmLabel: "Create new link" }))) return;
     setBusy(true);
     try {
       const res = await fetch("/api/calendar", { method: "POST" });

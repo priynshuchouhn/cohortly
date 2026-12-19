@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { ActionLabel } from "@/components/action-icon";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import { ArrowLeft, ArrowRight, BookOpen, Check, ClipboardList, Coffee, PencilLine, Play, Settings2, Square, Trash2, Users } from "lucide-react";
@@ -223,7 +224,7 @@ export function StudyRoom({ initial, picks }: { initial: Room; picks: { assignme
         <label className="field">{source === "TASK" ? "What will you study?" : "Your goal for it"}
           <input value={title} maxLength={120} onChange={e => setTitle(e.target.value)} placeholder={source === "TASK" ? "Revise binary search templates" : "Leave blank to use its name"} />
         </label>
-        <button className="button" disabled={busy}>Add task</button>
+        <button className="button" disabled={busy}><ActionLabel label="Add task" /></button>
       </form>
 
       <div className="kanban">

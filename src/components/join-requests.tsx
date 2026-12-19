@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { ask } from "./confirm";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 
@@ -18,7 +19,7 @@ export function JoinRequests({ requests }: { requests: Request[] }) {
   }
 
   async function decide(ids: string[], action: "APPROVE" | "DECLINE") {
-    if (action === "DECLINE" && !window.confirm(`Decline ${ids.length === 1 ? "this request" : `these ${ids.length} requests`}? The student will have to ask again.`)) return;
+    if (action === "DECLINE" && !(await ask(`Decline ${ids.length === 1 ? "this request" : `these ${ids.length} requests`}? The student will have to ask again.`, { danger: true, confirmLabel: "Decline" }))) return;
     setBusy(true);
     try {
       const r = await fetch("/api/join-requests", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids, action }) });

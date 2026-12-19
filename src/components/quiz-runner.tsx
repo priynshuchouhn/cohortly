@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ask } from "./confirm";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { Clock } from "lucide-react";
@@ -74,7 +75,7 @@ export function QuizRunner({ quizId, questionCount, minutes, resume }: { quizId:
 
   const done = answers.filter(a => a >= 0).length;
   return (
-    <form className="quiz" onSubmit={e => { e.preventDefault(); if (done < paper.questions.length && !window.confirm(`You have answered ${done} of ${paper.questions.length}. Submit anyway?`)) return; submit(); }}>
+    <form className="quiz" onSubmit={async e => { e.preventDefault(); if (done < paper.questions.length && !(await ask(`You have answered ${done} of ${paper.questions.length}. Submit anyway?`, { title: "Some questions are unanswered", confirmLabel: "Submit anyway" }))) return; submit(); }}>
       <div className={`quiz-bar${left !== null && left <= 60 ? " low" : ""}`} role="status">
         <span>{done} of {paper.questions.length} answered</span>
         {left !== null && <span className="timer"><Clock aria-hidden="true" /> <span aria-label="Time left">{clock(left)}</span></span>}

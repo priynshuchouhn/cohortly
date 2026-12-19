@@ -2,6 +2,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
+import { ask } from "./confirm";
+import { ActionLabel } from "./action-icon";
 
 type Props = {
   action: string;
@@ -23,7 +25,10 @@ export function ActionButton({ action, method = "POST", body, label, confirm, su
   const [busy, setBusy] = useState(false);
 
   async function run() {
-    if (confirm && !window.confirm(confirm)) return;
+    if (confirm) {
+      const danger = method === "DELETE" || className.includes("danger") || /^(delete|remove)\b/i.test(confirm);
+      if (!(await ask(confirm, { danger, confirmLabel: typeof label === "string" ? label : danger ? "Delete" : "Confirm" }))) return;
+    }
     setBusy(true);
     try {
       const r = await fetch(action, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -39,5 +44,5 @@ export function ActionButton({ action, method = "POST", body, label, confirm, su
     }
   }
 
-  return <button type="button" className={className} title={title} disabled={busy || disabled} onClick={run}>{label}</button>;
+  return <button type="button" className={className} title={title} disabled={busy || disabled} onClick={run}><ActionLabel label={label} /></button>;
 }

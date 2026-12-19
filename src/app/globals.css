@@ -1213,3 +1213,16 @@ td.roomy { min-width: 190px; }
   .fab-timer .ring-on { fill: none; stroke: var(--primary); stroke-width: 4; stroke-linecap: round; }
   .fab-timer span { position: relative; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
 }
+
+/* In-app confirmation dialog */
+.modal.confirm { width: min(420px, calc(100vw - 24px)); }
+.confirm h2 { font-size: 18px; font-weight: 650; margin: 0 0 8px; color: var(--ink); }
+.confirm p { margin: 0 0 20px; font-size: 15px; line-height: 1.5; color: var(--text); }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.button.danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }
+.button.danger-solid:hover { background: #861717; border-color: #861717; }
+@media (max-width: 480px) { .confirm-actions .button { flex: 1; } }
+
+/* Icon in front of an action button's label */
+.action-label { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
+.action-label svg { flex: none; width: 15px; height: 15px; }

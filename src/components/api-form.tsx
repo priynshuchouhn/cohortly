@@ -1,5 +1,6 @@
 "use client";
 import { Check, Copy } from "lucide-react";
+import { ActionLabel } from "./action-icon";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
@@ -138,7 +139,7 @@ export function ApiForm({ action, method = "POST", submitLabel, success, redirec
         </div>
       )}
       {children}
-      <button className="button" disabled={busy}>{busy ? "Saving…" : submitLabel}</button>
+      <button className="button" disabled={busy}>{busy ? "Saving…" : <ActionLabel label={submitLabel} />}</button>
     </form>
   );
 }

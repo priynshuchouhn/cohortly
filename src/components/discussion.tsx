@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { ActionLabel } from "@/components/action-icon";
+import { ask } from "./confirm";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import type { Thread } from "@/lib/engage";
@@ -30,7 +32,7 @@ export function Discussion({ targetType, targetId, threads, canModerate }: Props
     finally { setBusy(false); }
   }
   const post = (body: string, parentId?: string) => call("/api/discussions", "POST", { targetType, targetId, body, parentId });
-  const remove = (id: string) => { if (window.confirm("Remove this post?")) run(() => call(`/api/discussions/${id}`, "DELETE"), "Post removed"); };
+  const remove = async (id: string) => { if (await ask("Remove this post?", { danger: true, confirmLabel: "Remove" })) run(() => call(`/api/discussions/${id}`, "DELETE"), "Post removed"); };
 
   const head = (p: { id: string; author: string; staff: boolean; mine: boolean; createdAt: string }) => (
     <div className="post-head">
@@ -51,7 +53,7 @@ export function Discussion({ targetType, targetId, threads, canModerate }: Props
             <form className="inline-form" onSubmit={e => { e.preventDefault(); run(async () => { await post(reply, t.id); setReply(""); setReplyTo(null); }, "Reply posted"); }}>
               <textarea autoFocus rows={2} value={reply} minLength={2} maxLength={4000} required aria-label="Your reply" onChange={e => setReply(e.target.value)} />
               <div className="row-actions" style={{ marginTop: 0 }}>
-                <button className="button small" disabled={busy}>Reply</button>
+                <button className="button small" disabled={busy}><ActionLabel label="Reply" /></button>
                 <button type="button" className="button secondary small" onClick={() => setReplyTo(null)}>Cancel</button>
               </div>
             </form>
@@ -62,7 +64,7 @@ export function Discussion({ targetType, targetId, threads, canModerate }: Props
       ))}
       <form className="inline-form" onSubmit={e => { e.preventDefault(); run(async () => { await post(question); setQuestion(""); }, "Question posted"); }}>
         <textarea rows={3} value={question} minLength={2} maxLength={4000} required placeholder="Ask a question. Share your approach, not full solutions." aria-label="Ask a question" onChange={e => setQuestion(e.target.value)} />
-        <div><button className="button" disabled={busy}>Post question</button></div>
+        <div><button className="button" disabled={busy}><ActionLabel label="Post question" /></button></div>
       </form>
     </div>
   );

@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { ask } from "./confirm";
 import toast from "react-hot-toast";
 
 /** Phone notifications through the free ntfy app: shows the person's private channel and how to subscribe to it. */
@@ -10,7 +11,7 @@ export function NtfySetup({ initial, server, enabled }: { initial?: string; serv
   const custom = host !== "ntfy.sh";
 
   async function connect(rotate = false) {
-    if (rotate && !window.confirm("Make a new channel? The old one stops working and you will need to subscribe again.")) return;
+    if (rotate && !(await ask("Make a new channel? The old one stops working and you will need to subscribe again.", { title: "Replace your channel?", confirmLabel: "Make new channel" }))) return;
     setBusy(true);
     try {
       const r = await fetch("/api/account/ntfy", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ rotate }) });

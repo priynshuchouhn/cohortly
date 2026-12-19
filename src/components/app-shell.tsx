@@ -6,6 +6,7 @@ import type { SessionUser } from "@/lib/auth";
 import { MobileNav, NavLinks } from "./nav-links";
 import { LiveRefresh } from "./live-refresh";
 import { StudyMini } from "./study-mini";
+import { ConfirmHost } from "./confirm";
 
 type Counts = { unread: number; review: number; messages: number };
 
@@ -14,6 +15,7 @@ export function AppShell({ user, counts, hide = [], children }: { user: SessionU
     <div className="shell">
       <a className="skip-link" href="#main">Skip to content</a>
       <LiveRefresh counts={counts} />
+      <ConfirmHost />
       <aside className="sidebar">
         <Link href="/dashboard" className="brand"><Logo />Cohortly</Link>
         <nav aria-label="Main"><NavLinks role={user.role} counts={counts} hide={hide} /></nav>
