@@ -8,9 +8,10 @@ import { Discussion } from "@/components/discussion";
 import { DateTimeInput, LocalTime } from "@/components/date-time-input";
 import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
-import { Assignment, User } from "@/lib/models";
+import { Assignment, Submission, User } from "@/lib/models";
+import { StatusPill } from "@/components/status-pill";
 import { listThreads } from "@/lib/engage";
-import { staffCohortIds, submissionWindow } from "@/lib/services";
+import { eligibility, staffCohortIds, submissionWindow } from "@/lib/services";
 import { getSettings } from "@/lib/settings";
 import { objectId } from "@/lib/validation";
 
@@ -34,6 +35,11 @@ export default async function AssignmentDetail({ params }: { params: Promise<{ i
     listThreads(me, "ASSIGNMENT", id),
     student ? [] : User.find({ institutionId: me.institutionId, cohortId: assignment.cohortId?._id, role: "STUDENT", status: "ACTIVE" }).select("name").sort({ name: 1 }).lean(),
   ]);
+  // What this student has already handed in, and whether the module is open to them yet.
+  const [mySubmissions, modules]: [{ _id: unknown; problemId: unknown; status: string }[], { _id: unknown; unlocked: boolean }[]] = student
+    ? await Promise.all([Submission.find({ assignmentId: id, studentId: me.id }).select("problemId status").lean(), eligibility(me.id, me.institutionId)])
+    : [[], []];
+  const locked = student && !modules.some(m => m.unlocked && String(m._id) === String(assignment.moduleId?._id));
   const extensions: Extension[] = assignment.extensions ?? [];
   const nameOf = new Map(students.map(s => [String(s._id), s.name]));
   const mine = student ? submissionWindow(assignment, me.id, settings.lateSubmissionDays) : null;
@@ -102,12 +108,19 @@ export default async function AssignmentDetail({ params }: { params: Promise<{ i
             </section>
           )}
 
-          <section className="panel">
+          <section className="panel" style={student ? { order: -1 } : undefined}>
             <div className="panel-head"><h2><span className="head-icon"><ListChecks aria-hidden="true" /></span>Problems<b className="count">{assignment.problems.length}</b></h2></div>
+            {locked && <p className="notice" style={{ margin: "0 0 12px" }}>Locked. Finish the module before this one in Curriculum to open it.</p>}
             <div className="problem-list">
               {assignment.problems.map((p: { _id: unknown; title?: string; url?: string; difficulty?: string; points?: number; hints?: string[]; tags?: string[] }) => (
                 <div className={`problem diff-${(p.difficulty ?? "easy").toLowerCase()}`} key={String(p._id)}>
                   <div><strong>{p.url ? <a className="row-link" href={p.url} target="_blank" rel="noreferrer">{p.title}</a> : p.title}</strong><span className="metric-note">{p.difficulty?.toLowerCase()} · {p.points ?? 0} points{p.hints?.length ? ` · ${p.hints.length} ${p.hints.length === 1 ? "hint" : "hints"}` : ""}</span>{p.tags?.length ? <div>{p.tags.map(t => <span className="tag" key={t}>{t}</span>)}</div> : null}</div>
+                  {student && (() => {
+                    const done = mySubmissions.find(s => String(s.problemId) === String(p._id));
+                    if (done) return <Link href={`/submissions/${done._id}`}><StatusPill status={done.status} /></Link>;
+                    if (locked || !mine?.open) return <span className="pill grey">{locked ? "Locked" : "Deadline passed"}</span>;
+                    return <Link className="button small" href={`/submissions/new?assignment=${id}&problem=${p._id}`}>Submit solution</Link>;
+                  })()}
                   {!student && (
                     <Modal label="Hints and tags" title={`Hints and tags: ${p.title}`} link>
                       <ApiForm action={`/api/assignments/${id}/hints`} method="PUT" submitLabel="Save" success="Saved">
