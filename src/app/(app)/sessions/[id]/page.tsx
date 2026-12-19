@@ -159,7 +159,7 @@ export default async function SessionDetail({ params }: { params: Promise<{ id: 
                 <ApiForm action={`/api/sessions/${id}/resources`} submitLabel="Add resource" success="Resource added">
                   <label className="field"><span>Title<b className="req" aria-hidden="true">*</b></span><input name="title" minLength={2} required placeholder="Slides, notes, recording…" /></label>
                   <label className="field">Link <span className="optional">or upload a file below</span><input name="url" type="url" placeholder="https://…" /></label>
-                  <FileField name="uploadId" kind="RESOURCE" label="File (PDF, image, text, zip, slides or document, up to 8 MB)" accept=".pdf,.png,.jpg,.jpeg,.txt,.md,.zip,.pptx,.docx" />
+                  <FileField name="uploadId" kind="RESOURCE" label="File (PDF, image, text, zip, slides or document)" accept=".pdf,.png,.jpg,.jpeg,.txt,.md,.zip,.pptx,.docx" />
                   <label className="check"><input type="checkbox" name="published" defaultChecked /> Visible to students</label>
                 </ApiForm>
               </Modal>

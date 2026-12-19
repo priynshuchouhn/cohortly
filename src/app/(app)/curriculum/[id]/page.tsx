@@ -154,7 +154,7 @@ export default async function ModuleDetail({ params }: { params: Promise<{ id: s
                   <ApiForm action={action} submitLabel="Add notes" success="Notes added">
                     <input type="hidden" name="type" value="NOTE" />
                     <label className="field"><span>Title<b className="req" aria-hidden="true">*</b></span><input name="title" minLength={2} maxLength={120} required placeholder="Week 2 class notes" /></label>
-                    <FileField name="uploadId" kind="RESOURCE" label="File (PDF, image, text, zip, slides or document, up to 8 MB)" accept=".pdf,.png,.jpg,.jpeg,.txt,.md,.zip,.pptx,.docx" />
+                    <FileField name="uploadId" kind="RESOURCE" label="File (PDF, image, text, zip, slides or document)" accept=".pdf,.png,.jpg,.jpeg,.txt,.md,.zip,.pptx,.docx" />
                     <label className="field">Link <span className="optional">instead of a file</span><input name="url" type="url" placeholder="https://…" /></label>
                   </ApiForm>
                 </Modal>
