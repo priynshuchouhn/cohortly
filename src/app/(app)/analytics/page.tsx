@@ -75,7 +75,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
         <BehaviourTable students={insights.students} />
         <PulsePanel weeks={pulse.weeks} notes={insights.students.filter(s => s.behaviour.pulse?.note && s.behaviour.pulse.weeksAgo <= 1).map(s => ({ name: s.name, note: s.behaviour.pulse!.note! }))} />
       </div>
-      <section className="grid dashboard-grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(320px,1fr))", marginBottom: 18 }}>
+      <section className="grid dashboard-grid" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,320px),1fr))", marginBottom: 18 }}>
         <div className="panel">
           <div className="panel-head"><h2><span className="head-icon"><BarChart3 aria-hidden="true" /></span>Attendance by session</h2></div>
           {sessions.length ? <AttendanceChart data={sessions} /> : <div className="empty">No sessions have finished yet.</div>}
