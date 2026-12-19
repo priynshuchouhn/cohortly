@@ -1,6 +1,8 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { ArrowRight } from "lucide-react";
+import { PasswordField } from "./password-field";
 
 export function RegisterForm() {
   const router = useRouter();
@@ -30,8 +32,8 @@ export function RegisterForm() {
       {error && <div className="error" role="alert">{error}</div>}
       <label className="field"><span>Full name<b className="req" aria-hidden="true">*</b></span><input name="name" minLength={2} maxLength={80} required autoComplete="name" /></label>
       <label className="field"><span>Email address<b className="req" aria-hidden="true">*</b></span><input name="email" type="email" required autoComplete="email" /></label>
-      <label className="field"><span>Password<b className="req" aria-hidden="true">*</b></span><input name="password" type="password" minLength={10} maxLength={128} required autoComplete="new-password" aria-describedby="register-password-hint" /><span className="optional" id="register-password-hint">At least 10 characters</span></label>
-      <button className="button" disabled={busy}>{busy ? "Creating…" : "Create account"}</button>
+      <PasswordField label="Password" name="password" minLength={10} maxLength={128} required autoComplete="new-password" hint="At least 10 characters" />
+      <button className="button" disabled={busy}>{busy ? "Creating…" : <>Create account<ArrowRight aria-hidden="true" /></>}</button>
     </form>
   );
 }

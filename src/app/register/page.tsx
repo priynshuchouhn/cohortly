@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ArrowLeft, BadgeCheck, KeyRound, UserPlus } from "lucide-react";
 import { redirect } from "next/navigation";
 import { Logo } from "@/components/logo";
 import { RegisterForm } from "@/components/register-form";
@@ -15,15 +16,23 @@ export default async function Register() {
   return (
     <main className="login-page">
       <section className="login-art">
+        <div className="hero-glow" aria-hidden="true" />
         <Link className="brand" href="/"><Logo inverse />Cohortly</Link>
-        <div>
-          <h1>Start learning with your cohort.</h1>
-          <p>Create your account, then enter the join code your instructor shared. Once they approve it, you are in.</p>
+        <div className="login-copy">
+          <h1>Start learning <em>with your cohort.</em></h1>
+          <p>Three short steps and you are in the room with everyone else.</p>
+          <ol className="join-steps">
+            <li><span><UserPlus aria-hidden="true" /></span><div><strong>Create your account</strong>Your name, an email address and a password.</div></li>
+            <li><span><KeyRound aria-hidden="true" /></span><div><strong>Enter the join code</strong>Your instructor shares it in class or by message.<code aria-hidden="true">{"DSA7K2".split("").map((c, i) => <i key={i} style={{ "--i": i } as React.CSSProperties}>{c}</i>)}</code></div></li>
+            <li><span><BadgeCheck aria-hidden="true" /></span><div><strong>Get approved</strong>Once your instructor says yes, your modules and sessions appear.</div></li>
+          </ol>
         </div>
-        <div className="login-proof"><span>1. Create account</span><span>2. Enter join code</span><span>3. Get approved</span></div>
+        <p className="login-foot">Instructor or administrator? Your college creates your account, so just <Link href="/login">sign in</Link>.</p>
       </section>
       <section className="login-card">
         <div className="form-wrap">
+          <Link className="login-back" href="/"><ArrowLeft aria-hidden="true" />Back to home</Link>
+          <Link className="brand login-brand" href="/"><Logo />Cohortly</Link>
           <h2>Create an account</h2>
           <p>For students. Instructors are added by an admin.</p>
           <RegisterForm />
