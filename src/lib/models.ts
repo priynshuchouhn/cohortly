@@ -181,3 +181,8 @@ export const Typing = models.Typing || model("Typing", TypingSchema);
 const OfficeSlotSchema = new Schema({ institutionId: oid("Institution"), instructorId: oid("User"), startsAt: { type: Date, required: true, index: true }, minutes: { type: Number, required: true }, location: String, studentId: { type: Schema.Types.ObjectId, ref: "User" }, topic: String, bookedAt: Date }, opts);
 OfficeSlotSchema.index({ instructorId: 1, startsAt: 1 }, { unique: true });
 export const OfficeSlot = models.OfficeSlot || model("OfficeSlot", OfficeSlotSchema);
+
+// A key an outside system (an ERP) uses to read data. Only its hash is stored; the key itself is shown once.
+const ApiKeySchema = new Schema({ institutionId: oid("Institution"), name: { type: String, required: true }, prefix: { type: String, required: true }, hash: { type: String, required: true, unique: true }, createdBy: oid("User"), lastUsedAt: Date, revokedAt: Date }, opts);
+ApiKeySchema.index({ institutionId: 1, createdAt: -1 });
+export const ApiKey = models.ApiKey || model("ApiKey", ApiKeySchema);

@@ -1937,6 +1937,58 @@ describe("study room", () => {
   });
 });
 
+describe("read-only API for outside systems", () => {
+  it("lets an admin create a key that reads only their own institution, until it is revoked", async () => {
+    const keys = await import("@/app/api/api-keys/route");
+    const students = (await import("@/app/api/v1/students/route")).GET;
+    expect((await call(keys.POST, { as: w.tokens.teacher, body: { name: "ERP" } })).status).toBe(403);
+    const made = await call(keys.POST, { as: w.tokens.admin, body: { name: "College ERP" } });
+    expect(made.status).toBe(201);
+    expect(made.data.key).toMatch(/^ck_/);
+    // The key is never listed again, only its first characters.
+    const listed = await call(keys.GET, { as: w.tokens.admin });
+    expect(JSON.stringify(listed.data)).not.toContain(made.data.key);
+    expect(listed.data[0].prefix).toBe(made.data.key.slice(0, 9));
+
+    expect((await call(students)).status).toBe(401);
+    expect((await call(students, { headers: { authorization: "Bearer ck_notarealkeynotarealkey1234" } })).status).toBe(401);
+    // A signed-in session is not a key.
+    expect((await call(students, { as: w.tokens.admin })).status).toBe(401);
+
+    const auth = { authorization: `Bearer ${made.data.key}` };
+    const list = await call(students, { headers: auth });
+    expect(list.status).toBe(200);
+    const ids = list.data.data.map((s: { id: string }) => s.id);
+    expect(ids).toContain(w.ids.sam);
+    expect(ids).not.toContain(w.ids.outsider);
+    expect(ids).not.toContain(w.ids.teacher);
+    expect(JSON.stringify(list.data)).not.toMatch(/passwordHash|calendarToken/);
+    expect(list.data.total).toBe(ids.length);
+    const one = await call(students, { headers: { "x-api-key": made.data.key }, query: { limit: "1" } });
+    expect(one.data.data).toHaveLength(1);
+    expect(one.data.hasMore).toBe(true);
+    expect((await call(students, { headers: auth, query: { cohortId: "nope" } })).status).toBe(400);
+
+    for (const name of ["cohorts", "attendance", "submissions", "quiz-attempts"]) {
+      const res = await call((await import(`@/app/api/v1/${name}/route`)).GET, { headers: auth });
+      expect(res.status, name).toBe(200);
+      expect(Array.isArray(res.data.data), name).toBe(true);
+    }
+    const progress = (await import("@/app/api/v1/progress/route")).GET;
+    expect((await call(progress, { headers: auth })).status).toBe(400);
+    expect((await call(progress, { headers: auth, query: { cohortId: w.ids.outsider } })).status).toBe(404);
+    const summary = await call(progress, { headers: auth, query: { cohortId: id(w.alpha) } });
+    expect(summary.status).toBe(200);
+    expect(summary.data.data[0]).toHaveProperty("attendancePercent");
+    expect(summary.data.data[0]).toHaveProperty("modulesCompleted");
+
+    const revoke = (await import("@/app/api/api-keys/[id]/route")).DELETE;
+    expect((await call(revoke, { as: w.tokens.teacher, id: made.data.id, method: "DELETE" })).status).toBe(403);
+    expect((await call(revoke, { as: w.tokens.admin, id: made.data.id, method: "DELETE" })).status).toBe(200);
+    expect((await call(students, { headers: auth })).status).toBe(401);
+  });
+});
+
 describe("deleting cohorts and people", () => {
   it("lets only an admin delete, and never an admin account or themselves", async () => {
     const people = (await import("@/app/api/people/[id]/route")).DELETE;

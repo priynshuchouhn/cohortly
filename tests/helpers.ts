@@ -29,13 +29,13 @@ export function pointAtTestDatabase() {
 }
 
 type Handler<C> = (req: NextRequest, ctx: C) => Promise<Response>;
-type Options = { as?: string; body?: unknown; query?: Record<string, string>; id?: string; params?: Record<string, string>; method?: string };
+type Options = { as?: string; body?: unknown; query?: Record<string, string>; id?: string; params?: Record<string, string>; method?: string; headers?: Record<string, string> };
 
 /** Calls a route handler the way Next does and returns the status and parsed body. */
-export async function call<C>(handler: Handler<C>, { as, body, query, id, params, method }: Options = {}) {
+export async function call<C>(handler: Handler<C>, { as, body, query, id, params, method, headers: extra }: Options = {}) {
   const url = new URL("http://localhost/api/test");
   for (const [key, value] of Object.entries(query ?? {})) url.searchParams.set(key, value);
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...extra };
   if (as) headers.cookie = `cohortly_session=${as}`;
   if (body !== undefined) headers["content-type"] = "application/json";
   const req = new NextRequest(url, { method: method ?? (body !== undefined ? "POST" : "GET"), headers, body: body !== undefined ? JSON.stringify(body) : undefined });

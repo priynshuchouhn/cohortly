@@ -1,7 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Bell, Building2, CalendarDays, ClipboardCheck, ListChecks, Mail, MonitorSmartphone, ScrollText, Settings, ShieldCheck, Smartphone, Trophy, UserCog } from "lucide-react";
+import { headers } from "next/headers";
+import { Bell, Building2, CalendarDays, ClipboardCheck, KeyRound, ListChecks, Mail, Plug, MonitorSmartphone, ScrollText, Settings, ShieldCheck, Smartphone, Trophy, UserCog } from "lucide-react";
 import { ApiForm } from "@/components/api-form";
+import { ActionButton } from "@/components/action-button";
+import { Modal } from "@/components/modal";
+import { LocalTime } from "@/components/date-time-input";
+import { listApiKeys } from "@/lib/api-keys";
+import { ENDPOINTS } from "@/lib/erp";
 import { CalendarLink, DeviceSettings } from "@/components/device-settings";
 import { currentUser } from "@/lib/auth";
 import { connectDb } from "@/lib/db";
@@ -20,6 +26,10 @@ export default async function SettingsPage() {
   await connectDb();
   const [settings, account] = await Promise.all([getSettings(me.institutionId), User.findById(me.id).select("+calendarToken").lean()]);
   const admin = me.role === "ADMIN";
+  const apiKeys = admin ? await listApiKeys(me) : [];
+  // The example shows the address this page was opened at, so it is right on every deployment.
+  const h = await headers();
+  const base = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host") ?? ""}`;
   const num = (name: string, label: string, value: number, min: number, max: number, hint?: string) => (
     <label className="field numeric-field"><span>{label}<b className="req" aria-hidden="true">*</b></span><span className={`optional${hint ? "" : " optional-empty"}`}>{hint || "No additional rule"}</span><input name={name} type="number" min={min} max={max} step={1} required defaultValue={value} /></label>
   );
@@ -114,6 +124,44 @@ export default async function SettingsPage() {
                 <p className="metric-note" style={{ margin: 0 }}>The final mark is the total scaled to 100. Past evaluations keep the rubric they were given with.</p>
               </ApiForm>
             </section>
+            </div>
+          </section>
+        )}
+
+        {admin && (
+          <section className="settings-group" aria-labelledby="integration-settings-heading">
+            <div className="settings-group-head">
+              <span className="group-icon" aria-hidden="true"><Plug /></span><div><h2 id="integration-settings-heading">Integrations</h2><p>Let your ERP or another system read students, attendance, marks and progress.</p></div>
+            </div>
+            <div className="settings-grid settings-grid-admin">
+              <section className="panel settings-card">
+                <div className="panel-head"><h2><span className="head-icon"><KeyRound aria-hidden="true" /></span>API keys{apiKeys.length > 0 && <b className="count">{apiKeys.length}</b>}</h2>
+                  <Modal label="Create API key" title="Create API key">
+                    <ApiForm action="/api/api-keys" submitLabel="Create key" success="API key created"
+                      reveal={{ field: "key", label: "Your new API key", note: "Copy it now and give it to whoever is setting up the integration. It is shown only once; if it is lost, revoke it and create another." }}>
+                      <label className="field"><span>What is it for?<b className="req" aria-hidden="true">*</b></span><input name="name" required minLength={2} maxLength={60} placeholder="College ERP" /></label>
+                      <p className="metric-note" style={{ margin: 0 }}>A key can read every cohort and student in your institution. It cannot change anything.</p>
+                    </ApiForm>
+                  </Modal>
+                </div>
+                {apiKeys.length === 0
+                  ? <p className="prose" style={{ margin: 0 }}>No keys yet. Create one for each system that connects, so you can switch one off without affecting the others.</p>
+                  : <div className="problem-list">{apiKeys.map(k => (
+                    <div className="problem" key={k.id}>
+                      <div><strong>{k.name}</strong><span className="metric-note"><code>{k.prefix}…</code> · {k.lastUsedAt ? <>last used <LocalTime value={new Date(k.lastUsedAt).toISOString()} /></> : "never used"}</span></div>
+                      <ActionButton action={`/api/api-keys/${k.id}`} method="DELETE" label="Revoke" className="plain-button row-link" confirm={`Revoke the key "${k.name}"? Any system using it stops working straight away.`} success="Key revoked" />
+                    </div>
+                  ))}</div>}
+              </section>
+              <section className="panel settings-card">
+                <div className="panel-head"><h2><span className="head-icon"><Plug aria-hidden="true" /></span>How to connect</h2></div>
+                <p className="prose" style={{ marginTop: 0 }}>Send the key with every request. All endpoints are read-only and return JSON.</p>
+                <pre className="api-example"><code>{`curl ${base}/api/v1/students \\\n  -H "Authorization: Bearer YOUR_KEY"`}</code></pre>
+                <ul className="api-endpoints">
+                  {ENDPOINTS.map(e => <li key={e.path}><code>GET {e.path}</code><span>{e.about}</span><span className="metric-note">Filters: {e.filters}</span></li>)}
+                </ul>
+                <p className="metric-note" style={{ marginBottom: 0 }}>Lists return <code>data</code>, <code>total</code> and <code>hasMore</code>; ask for more with <code>page</code> and <code>limit</code> (up to 500). Dates are ISO 8601 in UTC. Each key may make 120 requests a minute.</p>
+              </section>
             </div>
           </section>
         )}
