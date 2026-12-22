@@ -2,14 +2,18 @@
  * Ready-made problem sheets an instructor can add with one click.
  * The lists are the well-known public "Blind 75" and "NeetCode 150" question lists, grouped by topic.
  * Every Blind 75 problem is also on NeetCode 150, so one table holds both.
+ * "DSA Patterns" is a longer list designed by Priyanshu Chouhan, grouped by data structure and technique; its problems live in sheet-presets-patterns.ts.
  */
+import { PATTERN_TOPICS } from "./sheet-presets-patterns";
+
 type Level = "EASY" | "MEDIUM" | "HARD";
-export type PresetKey = "blind75" | "neetcode150";
+export type PresetKey = "blind75" | "neetcode150" | "dsaPatterns";
 export type PresetProblem = { title: string; url: string; difficulty: Level; topic: string };
 
 export const PRESETS: Record<PresetKey, { title: string; tag: string; description: string }> = {
   blind75: { title: "Blind 75", tag: "Interview prep", description: "The 75 most asked interview problems, grouped by topic. A good first pass before placements." },
   neetcode150: { title: "NeetCode 150", tag: "Interview prep", description: "Blind 75 plus 75 more problems, grouped by topic, for fuller coverage of every pattern." },
+  dsaPatterns: { title: "DSA Patterns", tag: "Pattern practice", description: "A long practice list grouped by data structure and technique, from two pointers to segment trees. Work through it one pattern at a time. Designed by Priyanshu Chouhan." },
 };
 export const PRESET_KEYS = Object.keys(PRESETS) as PresetKey[];
 
@@ -200,6 +204,7 @@ const LEVEL: Record<string, Level> = { E: "EASY", M: "MEDIUM", H: "HARD" };
 
 /** The problems of a ready-made sheet, in topic order. */
 export function presetProblems(key: PresetKey): PresetProblem[] {
-  return TOPICS.flatMap(([topic, lines]) => lines.trim().split("\n").map(line => line.split("|")).filter(p => key === "neetcode150" || p[3] === "b")
+  const topics = key === "dsaPatterns" ? PATTERN_TOPICS : TOPICS;
+  return topics.flatMap(([topic, lines]) => lines.trim().split("\n").map(line => line.split("|")).filter(p => key !== "blind75" || p[3] === "b")
     .map(([title, slug, level]) => ({ title, url: FREE[slug] ?? `https://leetcode.com/problems/${slug}/`, difficulty: LEVEL[level], topic })));
 }

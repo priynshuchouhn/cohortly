@@ -102,7 +102,7 @@ export async function createSheet(user: SessionUser, input: z.infer<typeof sheet
 
 export const presetSchema = z.object({ preset: z.enum(PRESET_KEYS as [PresetKey, ...PresetKey[]]) });
 
-/** Adds a ready-made sheet (Blind 75 or NeetCode 150) with its problems grouped by topic. */
+/** Adds a ready-made sheet (Blind 75, NeetCode 150 or DSA Patterns) with its problems grouped by topic. */
 export async function createPresetSheet(user: SessionUser, key: PresetKey) {
   if (!staff(user)) throw forbidden();
   await connectDb();

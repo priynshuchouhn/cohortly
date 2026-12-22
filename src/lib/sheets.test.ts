@@ -37,6 +37,15 @@ describe("ready-made sheets", () => {
     }
   });
 
+  it("has the DSA Patterns sheet with distinct problems in topic groups", () => {
+    const problems = presetProblems("dsaPatterns");
+    expect(problems).toHaveLength(620);
+    expect(new Set(problems.map(p => p.url)).size).toBe(620);
+    expect(new Set(problems.map(p => p.topic)).size).toBe(47);
+    expect(problems.every(p => p.title && p.topic && /^https:\/\//.test(p.url) && ["EASY", "MEDIUM", "HARD"].includes(p.difficulty))).toBe(true);
+    expect(problems[0]).toMatchObject({ title: "Two Sum II - Input Array Is Sorted", topic: "Array: Two Pointer", difficulty: "MEDIUM" });
+  });
+
   it("keeps Blind 75 inside NeetCode 150", () => {
     const all = new Set(presetProblems("neetcode150").map(p => p.url));
     expect(presetProblems("blind75").every(p => all.has(p.url))).toBe(true);
